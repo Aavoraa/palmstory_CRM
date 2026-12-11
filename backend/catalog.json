@@ -1,0 +1,435 @@
+{
+  "products": [
+    {
+      "slug": "karupatti-mysore-pak",
+      "name": "Royal Karupatti Mysore Pak",
+      "category": "sweets",
+      "variants": [
+        {
+          "id": "250g",
+          "label": "250 g",
+          "price": 580
+        },
+        {
+          "id": "500g",
+          "label": "500 g",
+          "price": 1080
+        },
+        {
+          "id": "1kg",
+          "label": "1 kg",
+          "price": 2060
+        }
+      ]
+    },
+    {
+      "slug": "karupatti-halwa",
+      "name": "Slow-Cooked Tirunelveli Karupatti Halwa",
+      "category": "sweets",
+      "variants": [
+        {
+          "id": "250g",
+          "label": "250 g",
+          "price": 640
+        },
+        {
+          "id": "500g",
+          "label": "500 g",
+          "price": 1190
+        },
+        {
+          "id": "1kg",
+          "label": "1 kg",
+          "price": 2270
+        }
+      ]
+    },
+    {
+      "slug": "athi-palam-karupatti-halwa",
+      "name": "Athi Palam Karupatti Halwa",
+      "category": "sweets",
+      "variants": [
+        {
+          "id": "250g",
+          "label": "250 g",
+          "price": 690
+        },
+        {
+          "id": "500g",
+          "label": "500 g",
+          "price": 1280
+        }
+      ]
+    },
+    {
+      "slug": "nattu-sarkarai-laddu",
+      "name": "Nattu Chakara Bites",
+      "category": "sweets",
+      "variants": [
+        {
+          "id": "250g",
+          "label": "250 g",
+          "price": 490
+        },
+        {
+          "id": "500g",
+          "label": "500 g",
+          "price": 910
+        }
+      ]
+    },
+    {
+      "slug": "karupatti-laddu",
+      "name": "Karupatti Laddu",
+      "category": "sweets",
+      "variants": [
+        {
+          "id": "250g",
+          "label": "250 g",
+          "price": 520
+        },
+        {
+          "id": "500g",
+          "label": "500 g",
+          "price": 970
+        },
+        {
+          "id": "1kg",
+          "label": "1 kg",
+          "price": 1850
+        }
+      ]
+    },
+    {
+      "slug": "banana-appichakara-halwa",
+      "name": "Banana Appichakara Laddu",
+      "category": "sweets",
+      "variants": [
+        {
+          "id": "250g",
+          "label": "250 g",
+          "price": 560
+        },
+        {
+          "id": "500g",
+          "label": "500 g",
+          "price": 1040
+        }
+      ]
+    },
+    {
+      "slug": "karupatti-then-kuzhal",
+      "name": "Karupatti Then Kuzhal",
+      "category": "sweets",
+      "variants": [
+        {
+          "id": "250g",
+          "label": "250 g",
+          "price": 380
+        },
+        {
+          "id": "500g",
+          "label": "500 g",
+          "price": 710
+        }
+      ]
+    },
+    {
+      "slug": "palm-jaggery-peda",
+      "name": "Chettinad Palm Jaggery Peda",
+      "category": "sweets",
+      "variants": [
+        {
+          "id": "250g",
+          "label": "250 g",
+          "price": 520
+        },
+        {
+          "id": "500g",
+          "label": "500 g",
+          "price": 970
+        }
+      ]
+    },
+    {
+      "slug": "palm-badam-katli",
+      "name": "Karkandu & Palm Badam Katli",
+      "category": "sweets",
+      "variants": [
+        {
+          "id": "250g",
+          "label": "250 g",
+          "price": 780
+        },
+        {
+          "id": "500g",
+          "label": "500 g",
+          "price": 1450
+        }
+      ]
+    },
+    {
+      "slug": "karupatti-adhirasam",
+      "name": "Karupatti Adhirasam",
+      "category": "sweets",
+      "variants": [
+        {
+          "id": "250g",
+          "label": "250 g",
+          "price": 300
+        },
+        {
+          "id": "500g",
+          "label": "500 g",
+          "price": 560
+        },
+        {
+          "id": "1kg",
+          "label": "1 kg",
+          "price": 1070
+        }
+      ]
+    },
+    {
+      "slug": "ellu-karupatti-urundai",
+      "name": "Ellu Karupatti Urundai",
+      "category": "sweets",
+      "variants": [
+        {
+          "id": "250g",
+          "label": "250 g",
+          "price": 260
+        },
+        {
+          "id": "500g",
+          "label": "500 g",
+          "price": 480
+        },
+        {
+          "id": "1kg",
+          "label": "1 kg",
+          "price": 920
+        }
+      ]
+    },
+    {
+      "slug": "karupatti-plum-cake",
+      "name": "Karupatti Plum Cake",
+      "category": "cakes",
+      "variants": [
+        {
+          "id": "500g",
+          "label": "500 g",
+          "price": 650
+        },
+        {
+          "id": "1kg",
+          "label": "1 kg",
+          "price": 1200
+        }
+      ]
+    },
+    {
+      "slug": "banana-walnut-karupatti-cake",
+      "name": "Banana Walnut Tea Loaf",
+      "category": "cakes",
+      "variants": [
+        {
+          "id": "500g",
+          "label": "500 g",
+          "price": 520
+        },
+        {
+          "id": "1kg",
+          "label": "1 kg",
+          "price": 960
+        }
+      ]
+    },
+    {
+      "slug": "date-karupatti-tea-cake",
+      "name": "Date & Karupatti Tea Cake",
+      "category": "cakes",
+      "variants": [
+        {
+          "id": "500g",
+          "label": "500 g",
+          "price": 560
+        },
+        {
+          "id": "1kg",
+          "label": "1 kg",
+          "price": 1040
+        }
+      ]
+    },
+    {
+      "slug": "ragi-karupatti-brownie",
+      "name": "Ragi Karupatti Brownie",
+      "category": "cakes",
+      "variants": [
+        {
+          "id": "std",
+          "label": "Box of 6",
+          "price": 480
+        }
+      ]
+    },
+    {
+      "slug": "kai-murukku",
+      "name": "Kai Murukku & Pepper Cashews",
+      "category": "savories",
+      "variants": [
+        {
+          "id": "200g",
+          "label": "200 g",
+          "price": 260
+        },
+        {
+          "id": "400g",
+          "label": "400 g",
+          "price": 490
+        }
+      ]
+    },
+    {
+      "slug": "ribbon-pakoda",
+      "name": "Ribbon Pakoda",
+      "category": "savories",
+      "variants": [
+        {
+          "id": "200g",
+          "label": "200 g",
+          "price": 200
+        },
+        {
+          "id": "400g",
+          "label": "400 g",
+          "price": 380
+        }
+      ]
+    },
+    {
+      "slug": "thattai",
+      "name": "Thattai",
+      "category": "savories",
+      "variants": [
+        {
+          "id": "200g",
+          "label": "200 g",
+          "price": 200
+        },
+        {
+          "id": "400g",
+          "label": "400 g",
+          "price": 380
+        }
+      ]
+    },
+    {
+      "slug": "madras-mixture",
+      "name": "Madras Mixture",
+      "category": "savories",
+      "variants": [
+        {
+          "id": "200g",
+          "label": "200 g",
+          "price": 190
+        },
+        {
+          "id": "400g",
+          "label": "400 g",
+          "price": 360
+        }
+      ]
+    },
+    {
+      "slug": "signature-hamper",
+      "name": "The Sovereign Heritage Hamper",
+      "category": "gifting",
+      "variants": [
+        {
+          "id": "std",
+          "label": "750 g",
+          "price": 1850
+        }
+      ]
+    },
+    {
+      "slug": "heritage-sweet-tin",
+      "name": "The Heritage Sweet Tin",
+      "category": "gifting",
+      "variants": [
+        {
+          "id": "std",
+          "label": "Tin · 750 g",
+          "price": 1450
+        }
+      ]
+    },
+    {
+      "slug": "festive-celebration-box",
+      "name": "Royal Reserve Celebration Box",
+      "category": "gifting",
+      "variants": [
+        {
+          "id": "std",
+          "label": "Box of 12",
+          "price": 1890
+        }
+      ]
+    },
+    {
+      "slug": "petite-gift-tin",
+      "name": "The Petite Tin",
+      "category": "gifting",
+      "variants": [
+        {
+          "id": "std",
+          "label": "Tin · 300 g",
+          "price": 690
+        }
+      ]
+    }
+  ],
+  "packaging": [
+    {
+      "id": "basic",
+      "name": "Basic Box",
+      "price": 0
+    },
+    {
+      "id": "premium",
+      "name": "Premium Box",
+      "price": 120
+    },
+    {
+      "id": "custom",
+      "name": "Custom Box",
+      "price": 250
+    }
+  ],
+  "categories": [
+    {
+      "slug": "sweets",
+      "name": "Sweets"
+    },
+    {
+      "slug": "cakes",
+      "name": "Cakes"
+    },
+    {
+      "slug": "savories",
+      "name": "Savories"
+    },
+    {
+      "slug": "gifting",
+      "name": "Gifting"
+    }
+  ],
+  "freeShippingThreshold": 1499,
+  "shippingFee": 80,
+  "promoCodes": {
+    "PALM10": 0.1
+  }
+}

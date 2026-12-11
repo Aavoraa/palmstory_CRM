@@ -1,0 +1,8 @@
+node_modules
+dist
+*.log
+.DS_Store
+.env
+# order data: never commit customer details
+backend/data/
+backend/backups/

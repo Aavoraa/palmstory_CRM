@@ -1,0 +1,352 @@
+import { resolveLine, websiteTotals, COD_LIMIT } from './catalog.js'
+import { AppError, bad, text, int, oneOf, phone10, isEmail, isDate, now, today } from './validate.js'
+
+export const OFFLINE_CHANNELS = ['walk-in', 'phone', 'whatsapp', 'instagram', 'corporate', 'other']
+export const STATUSES = ['new', 'confirmed', 'packed', 'dispatched', 'delivered', 'cancelled']
+export const METHODS = ['cash', 'upi', 'card', 'bank']
+const METHOD_LABEL = { cash: 'cash', upi: 'UPI', card: 'card', bank: 'bank transfer' }
+const PAGE = 25
+const rupees = (n) => `₹${n.toLocaleString('en-IN')}`
+const addDays = (day, n) => new Date(Date.parse(day) + n * 864e5).toISOString().slice(0, 10)
+const likeText = (v) => text(v, 80).replace(/[\\%_]/g, '\\$&')
+
+const PAYMENT_SQL = {
+  due: "status != 'cancelled' AND paid < total",
+  paid: "status != 'cancelled' AND paid >= total",
+  refund: "(status = 'cancelled' AND paid > 0) OR (status != 'cancelled' AND paid > total)",
+}
+
+export function orderService(db) {
+  const get = (sql, ...a) => db.prepare(sql).get(...a)
+  const all = (sql, ...a) => db.prepare(sql).all(...a)
+  const run = (sql, ...a) => db.prepare(sql).run(...a)
+  const tx = (fn) => db.transaction(fn).immediate()
+
+  const event = (orderId, userId, t) =>
+    run('INSERT INTO order_events (order_id, user_id, text, created_at) VALUES (?,?,?,?)', orderId, userId, t, now())
+  const need = (id) => {
+    const o = get('SELECT * FROM order_view WHERE id = ?', id)
+    if (!o) throw new AppError(404, 'Order not found')
+    return o
+  }
+  const touch = (id) => run('UPDATE orders SET updated_at = ?, version = version + 1 WHERE id = ?', now(), id)
+
+  function detail(id) {
+    const o = need(id)
+    return {
+      ...o,
+      items: all('SELECT * FROM order_items WHERE order_id = ? ORDER BY id', id),
+      payments: all('SELECT p.*, u.name AS user FROM payments p LEFT JOIN users u ON u.id = p.user_id WHERE order_id = ? ORDER BY p.id', id),
+      events: all('SELECT e.*, u.name AS user FROM order_events e LEFT JOIN users u ON u.id = e.user_id WHERE order_id = ? ORDER BY e.id DESC', id),
+    }
+  }
+
+  /** Finds the customer by mobile number or adds them. Website orders only fill in blanks: anyone can type a phone number there. */
+  function linkCustomer(o, { overwrite }) {
+    if (!o.phone) return null
+    const c = get('SELECT * FROM customers WHERE phone = ?', o.phone)
+    const keys = ['email', 'address', 'apartment', 'city', 'state', 'pin']
+    if (!c) {
+      return run(
+        'INSERT INTO customers (name, phone, email, address, apartment, city, state, pin, created_at) VALUES (?,?,?,?,?,?,?,?,?)',
+        o.customer_name, o.phone, ...keys.map((k) => o[k]), now(),
+      ).lastInsertRowid
+    }
+    // an address is replaced or kept as a whole, never mixed from two places
+    const takeAddress = o.address && (overwrite || !c.address)
+    const next = keys.map((k) => (k === 'email' ? (overwrite && o.email) || c.email || o.email : takeAddress ? o[k] : c[k]))
+    run('UPDATE customers SET name = ?, email=?, address=?, apartment=?, city=?, state=?, pin=? WHERE id = ?', overwrite ? o.customer_name : c.name, ...next, c.id)
+    return c.id
+  }
+
+  const FIELDS = ['channel', 'customer_id', 'customer_name', 'phone', 'email', 'fulfilment', 'address', 'apartment', 'city', 'state', 'pin',
+    'address_type', 'due_date', 'gift', 'gift_note', 'staff_note', 'subtotal', 'discount', 'promo', 'shipping', 'total', 'payment_pref', 'placed_at']
+
+  function insertItems(id, items) {
+    for (const i of items)
+      run('INSERT INTO order_items (order_id, slug, variant_id, pack_id, name, variant, packaging, unit_price, qty) VALUES (?,?,?,?,?,?,?,?,?)',
+        id, i.slug, i.variant_id, i.pack_id, i.name, i.variant, i.packaging, i.unit_price, i.qty)
+  }
+  function insert(o, items, clientKey, userId) {
+    const cols = [...FIELDS, 'client_key', 'created_by', 'updated_at']
+    const id = Number(run(
+      `INSERT INTO orders (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})`,
+      ...FIELDS.map((f) => o[f]), clientKey, userId, now(),
+    ).lastInsertRowid)
+    run('UPDATE orders SET number = ? WHERE id = ?', `TPS-${1000 + id}`, id)
+    insertItems(id, items)
+    return id
+  }
+  const key = (v) => {
+    const k = text(v, 64)
+    if (k.length < 16) throw bad('Missing order key')
+    return k
+  }
+  const quantity = (v, max) => {
+    const q = int(v)
+    if (!(q >= 1 && q <= max)) throw bad(`Quantity must be between 1 and ${max}`)
+    return q
+  }
+
+  /* ───────── website ───────── */
+  function placeWebsiteOrder(b) {
+    const clientKey = key(b.clientKey)
+    const done = (o) => ({ number: o.number, total: o.total })
+    const repeat = get('SELECT number, total FROM orders WHERE client_key = ?', clientKey)
+    if (repeat) return done(repeat) // the shopper pressed "Place order" twice, or retried
+
+    if (!Array.isArray(b.items) || !b.items.length || b.items.length > 100) throw bad('Your bag is empty')
+    const items = b.items.map((i) => {
+      const line = resolveLine(i || {})
+      if (!line) throw bad('An item in your bag is no longer available. Please refresh your bag.')
+      return { ...line, qty: quantity(i.qty, 100) }
+    })
+    const totals = websiteTotals(items, text(b.promo, 30).toUpperCase())
+    if (b.expectedTotal !== totals.total) throw new AppError(409, 'Prices have changed. Please refresh the page and check your bag.')
+
+    const f = b.customer || {}
+    const o = {
+      channel: 'website', customer_name: `${text(f.firstName, 60)} ${text(f.lastName, 60)}`.trim(), phone: phone10(f.phone), email: text(f.email),
+      fulfilment: 'delivery', address: text(f.address, 300), apartment: text(f.apartment), city: text(f.city, 80), state: text(f.state, 60), pin: text(f.pin, 6),
+      address_type: f.addressType === 'work' ? 'work' : 'home', due_date: '', gift: f.gift ? 1 : 0, gift_note: f.gift ? text(f.giftNote) : '', staff_note: '',
+      ...totals, payment_pref: oneOf(b.payment, ['upi', 'card', 'cod'], 'Choose a payment method'), placed_at: now(),
+    }
+    if (!o.customer_name || !o.phone || !isEmail(o.email) || !o.address || !o.city || !/^\d{6}$/.test(o.pin)) throw bad('Please check your delivery details')
+    if (o.payment_pref === 'cod' && o.total >= COD_LIMIT) throw bad('Cash on delivery is available for orders under ₹3,000')
+
+    return tx(() => {
+      o.customer_id = linkCustomer(o, { overwrite: false })
+      const id = insert(o, items, clientKey, null)
+      event(id, null, 'Order placed on the website')
+      return done(need(id))
+    })
+  }
+
+  /* ───────── entered or edited by staff ───────── */
+  function parseStaffOrder(b, existing) {
+    const fields = {}
+    const o = {
+      channel: existing?.channel === 'website' ? 'website' : oneOf(b.channel, OFFLINE_CHANNELS, 'Choose where the order came from'),
+      customer_name: text(b.customer_name, 120), phone: phone10(b.phone), email: text(b.email),
+      fulfilment: oneOf(b.fulfilment, ['delivery', 'pickup'], 'Choose delivery or pickup'),
+      address: '', apartment: '', city: '', state: '', pin: '', address_type: existing?.address_type ?? '',
+      due_date: text(b.due_date, 10), gift: b.gift ? 1 : 0, gift_note: b.gift ? text(b.gift_note, 400) : '', staff_note: text(b.staff_note, 1000),
+      promo: existing?.promo ?? '', payment_pref: existing?.payment_pref ?? '',
+    }
+    if (!o.customer_name) fields.customer_name = 'Enter the customer’s name'
+    if (text(b.phone) && !o.phone) fields.phone = 'Enter a 10-digit mobile number'
+    if (o.email && !isEmail(o.email)) fields.email = 'Enter a valid email'
+    if (o.due_date && !isDate(o.due_date)) fields.due_date = 'Enter a valid date'
+    if (o.fulfilment === 'delivery') {
+      Object.assign(o, { address: text(b.address, 300), apartment: text(b.apartment), city: text(b.city, 80), state: text(b.state, 60), pin: text(b.pin, 6) })
+      if (!o.phone) fields.phone = 'A 10-digit mobile number is needed for delivery'
+      if (!o.address) fields.address = 'Enter the delivery address'
+      if (!o.city) fields.city = 'Enter the city'
+      if (o.pin && !/^\d{6}$/.test(o.pin)) fields.pin = 'Enter a 6-digit PIN code'
+    }
+
+    const date = text(b.order_date, 10)
+    if (existing && (!date || date === existing.day)) o.placed_at = existing.placed_at
+    else if (!date || date === today()) o.placed_at = now()
+    else if (!isDate(date) || date > today()) fields.order_date = 'Choose today or an earlier date'
+    else o.placed_at = `${date}T06:30:00.000Z` // noon in India
+
+    if (!Array.isArray(b.items) || !b.items.length || b.items.length > 200) fields.items = 'Add at least one item'
+    const items = fields.items ? [] : b.items.map((i) => {
+      const qty = quantity(i?.qty, 10000)
+      const price = int(i.unit_price)
+      if (!(price >= 0 && price <= 1e6)) throw bad('Each item needs a price in whole rupees')
+      const line = i.slug ? resolveLine({ slug: i.slug, variantId: i.variant_id, packId: i.pack_id }) : null
+      if (line) return { ...line, unit_price: price, qty }
+      // a custom item, or one since removed from the website, keeps the name it was sold under
+      const name = text(i.name, 120)
+      if (!name) throw bad('Each item needs a name')
+      return { slug: '', variant_id: '', pack_id: '', name, variant: text(i.variant, 60), packaging: text(i.packaging, 60), unit_price: price, qty }
+    })
+    o.subtotal = items.reduce((s, i) => s + i.unit_price * i.qty, 0)
+    o.discount = int(b.discount ?? 0)
+    o.shipping = int(b.shipping ?? 0)
+    if (!(o.discount >= 0 && o.discount <= o.subtotal)) fields.discount = 'Discount can’t be more than the items cost'
+    if (!(o.shipping >= 0 && o.shipping <= 1e6)) fields.shipping = 'Enter a delivery charge in whole rupees'
+    if (Object.keys(fields).length) throw bad('Please check the highlighted fields', fields)
+    o.total = o.subtotal - o.discount + o.shipping
+    return { o, items }
+  }
+
+  function createOffline(b, user) {
+    const clientKey = key(b.clientKey)
+    const repeat = get('SELECT id FROM orders WHERE client_key = ?', clientKey)
+    if (repeat) return detail(repeat.id)
+    const { o, items } = parseStaffOrder(b)
+    return tx(() => {
+      o.customer_id = linkCustomer(o, { overwrite: true })
+      const id = insert(o, items, clientKey, user.id)
+      event(id, user.id, 'Order entered')
+      setStatus(id, { status: b.status === 'delivered' ? 'delivered' : 'confirmed' }, user)
+      if (b.paid_amount) {
+        try {
+          addPayment(id, { amount: b.paid_amount, method: b.paid_method }, user)
+        } catch (e) {
+          if (e.fields?.amount) e.fields = { paid_amount: e.fields.amount }
+          throw e
+        }
+      }
+      return detail(id)
+    })
+  }
+
+  function update(id, b, user) {
+    const old = need(id)
+    if (['delivered', 'cancelled'].includes(old.status)) throw new AppError(409, 'This order is closed. Move it back to an open status to edit it.')
+    if (b.version !== old.version) throw new AppError(409, 'Someone else changed this order while you were editing. Reload it and try again.')
+    const { o, items } = parseStaffOrder(b, old)
+    if (o.fulfilment === 'pickup' && old.status === 'dispatched') throw bad('This order is already dispatched, so it can’t become a pickup')
+    return tx(() => {
+      o.customer_id = linkCustomer(o, { overwrite: true })
+      run(`UPDATE orders SET ${FIELDS.map((f) => `${f} = ?`).join(', ')} WHERE id = ?`, ...FIELDS.map((f) => o[f]), id)
+      run('DELETE FROM order_items WHERE order_id = ?', id)
+      insertItems(id, items)
+      touch(id)
+      event(id, user.id, o.total === old.total ? 'Order edited' : `Order edited: total changed from ${rupees(old.total)} to ${rupees(o.total)}`)
+      return detail(id)
+    })
+  }
+
+  function setStatus(id, b, user) {
+    const o = need(id)
+    const status = oneOf(b.status, STATUSES, 'Unknown status')
+    if (status === o.status) return detail(id)
+    const pickup = o.fulfilment === 'pickup'
+    if (pickup && status === 'dispatched') throw bad('Pickup orders are not dispatched')
+    const reason = status === 'cancelled' ? text(b.reason, 300) : ''
+    return tx(() => {
+      run('UPDATE orders SET status = ?, cancel_reason = ? WHERE id = ?', status, reason, id)
+      if (status === 'dispatched') run('UPDATE orders SET courier = ?, tracking = ? WHERE id = ?', text(b.courier, 80) || o.courier, text(b.tracking, 80) || o.tracking, id)
+      touch(id)
+      const label = {
+        new: 'New', confirmed: 'Preparing', packed: pickup ? 'Ready for pickup' : 'Packed', dispatched: 'Dispatched',
+        delivered: pickup ? 'Collected' : 'Delivered', cancelled: 'Cancelled',
+      }[status]
+      event(id, user.id, `Marked as ${label}${reason ? `: ${reason}` : ''}`)
+      return detail(id)
+    })
+  }
+
+  function addPayment(id, b, user) {
+    const amount = int(b.amount)
+    const fail = (m) => { throw bad(m, { amount: m }) }
+    if (!amount) fail('Enter an amount in whole rupees')
+    const method = oneOf(b.method, METHODS, 'Choose how it was paid')
+    return tx(() => {
+      const o = need(id)
+      const balance = o.total - o.paid
+      if (amount > 0 && o.status === 'cancelled') fail('This order is cancelled')
+      if (amount > 0 && amount > balance) fail(balance > 0 ? `Only ${rupees(balance)} is left to pay` : 'This order is already fully paid')
+      if (amount < 0 && -amount > o.paid) fail(`Only ${rupees(o.paid)} has been paid`)
+      run('INSERT INTO payments (order_id, amount, method, note, user_id, created_at) VALUES (?,?,?,?,?,?)', id, amount, method, text(b.note), user.id, now())
+      touch(id)
+      event(id, user.id, `${amount > 0 ? 'Payment received' : 'Refund recorded'}: ${rupees(Math.abs(amount))} (${METHOD_LABEL[method]})`)
+      return detail(id)
+    })
+  }
+
+  function addNote(id, b, user) {
+    need(id)
+    const t = text(b.text, 1000)
+    if (!t) throw bad('Write a note first')
+    event(id, user.id, `Note: ${t}`)
+    return detail(id)
+  }
+
+  /* ───────── lists ───────── */
+  function where(q) {
+    const w = [], p = []
+    if (['website', 'offline'].includes(q.source)) { w.push('source = ?'); p.push(q.source) }
+    if (q.status === 'open') w.push("status NOT IN ('delivered','cancelled')")
+    else if (STATUSES.includes(q.status)) { w.push('status = ?'); p.push(q.status) }
+    if (Object.hasOwn(PAYMENT_SQL, q.payment ?? '')) w.push(`(${PAYMENT_SQL[q.payment]})`)
+    if (isDate(q.from ?? '')) { w.push('day >= ?'); p.push(q.from) }
+    if (isDate(q.to ?? '')) { w.push('day <= ?'); p.push(q.to) }
+    const s = likeText(q.q)
+    if (s) {
+      w.push("(number LIKE ? ESCAPE '\\' OR customer_name LIKE ? ESCAPE '\\' OR phone LIKE ? ESCAPE '\\')")
+      p.push(`%${s}%`, `%${s}%`, `%${s}%`)
+    }
+    return { sql: w.length ? `WHERE ${w.join(' AND ')}` : '', p }
+  }
+  function list(q) {
+    const { sql, p } = where(q)
+    const { count, sum } = get(`SELECT COUNT(*) count, COALESCE(SUM(CASE WHEN status != 'cancelled' THEN total END), 0) sum FROM order_view ${sql}`, ...p)
+    const page = Math.max(1, parseInt(q.page, 10) || 1)
+    const rows = all(
+      `SELECT v.*, (SELECT SUM(qty) FROM order_items i WHERE i.order_id = v.id) AS pieces FROM order_view v ${sql} ORDER BY placed_at DESC, id DESC LIMIT ? OFFSET ?`,
+      ...p, PAGE, (page - 1) * PAGE,
+    )
+    return { rows, count, sum, page, pages: Math.max(1, Math.ceil(count / PAGE)) }
+  }
+  function csv(q) {
+    const { sql, p } = where(q)
+    const rows = all(
+      `SELECT v.*, (SELECT GROUP_CONCAT(qty || ' x ' || name || CASE WHEN variant != '' THEN ' (' || variant || ')' ELSE '' END, '; ') FROM order_items i WHERE i.order_id = v.id) AS items
+       FROM order_view v ${sql} ORDER BY placed_at DESC, id DESC`, ...p)
+    const cols = [['Order', 'number'], ['Date', 'day'], ['Source', 'source'], ['Channel', 'channel'], ['Status', 'status'], ['Customer', 'customer_name'], ['Phone', 'phone'], ['Email', 'email'],
+      ['Delivery or pickup', 'fulfilment'], ['Address', 'address'], ['Apartment', 'apartment'], ['City', 'city'], ['State', 'state'], ['PIN', 'pin'], ['Needed by', 'due_date'], ['Items', 'items'],
+      ['Subtotal', 'subtotal'], ['Discount', 'discount'], ['Delivery charge', 'shipping'], ['Total', 'total'], ['Paid', 'paid']]
+    const cell = (v) => {
+      let s = String(v ?? '')
+      if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) s = `'${s}` // stop spreadsheets running it as a formula
+      return `"${s.replace(/"/g, '""')}"`
+    }
+    return '﻿' + [cols.map((c) => c[0]), ...rows.map((r) => cols.map((c) => r[c[1]]))].map((r) => r.map(cell).join(',')).join('\r\n')
+  }
+
+  function dashboard() {
+    const t = today()
+    const start = addDays(t, -13)
+    const sales = (from) => {
+      const r = { website: { orders: 0, sales: 0 }, offline: { orders: 0, sales: 0 } }
+      for (const x of all("SELECT source, COUNT(*) orders, SUM(total) sales FROM order_view WHERE status != 'cancelled' AND day >= ? GROUP BY source", from)) r[x.source] = { orders: x.orders, sales: x.sales }
+      return r
+    }
+    const days = Array.from({ length: 14 }, (_, i) => ({ day: addDays(start, i), website: 0, offline: 0 }))
+    for (const x of all("SELECT day, source, SUM(total) sales FROM order_view WHERE status != 'cancelled' AND day >= ? GROUP BY day, source", start)) {
+      const d = days.find((y) => y.day === x.day)
+      if (d) d[x.source] = x.sales
+    }
+    return {
+      todayDate: t, today: sales(t), month: sales(`${t.slice(0, 7)}-01`), days,
+      statuses: Object.fromEntries(all('SELECT status, COUNT(*) n FROM orders GROUP BY status').map((r) => [r.status, r.n])),
+      due: get(`SELECT COUNT(*) n, COALESCE(SUM(total - paid), 0) amount FROM order_view WHERE ${PAYMENT_SQL.due}`),
+      soon: all("SELECT id, number, customer_name, due_date, status, fulfilment FROM orders WHERE due_date != '' AND due_date <= ? AND status NOT IN ('delivered','cancelled') ORDER BY due_date LIMIT 8", addDays(t, 2)),
+      recent: all('SELECT * FROM order_view ORDER BY placed_at DESC, id DESC LIMIT 6'),
+    }
+  }
+  const newCount = () => get("SELECT COUNT(*) n FROM orders WHERE status = 'new'").n
+
+  /* ───────── customers ───────── */
+  const CUSTOMER_STATS = `SELECT c.*, COUNT(o.id) orders, COALESCE(SUM(o.total), 0) spent, MAX(o.placed_at) last_order
+    FROM customers c LEFT JOIN orders o ON o.customer_id = c.id AND o.status != 'cancelled'`
+  function customers(q) {
+    const s = likeText(q.q)
+    const w = s ? "WHERE c.name LIKE ? ESCAPE '\\' OR c.phone LIKE ? ESCAPE '\\' OR c.city LIKE ? ESCAPE '\\'" : ''
+    const p = s ? Array(3).fill(`%${s}%`) : []
+    const count = get(`SELECT COUNT(*) n FROM customers c ${w}`, ...p).n
+    const page = Math.max(1, parseInt(q.page, 10) || 1)
+    return {
+      rows: all(`${CUSTOMER_STATS} ${w} GROUP BY c.id ORDER BY last_order DESC, c.id DESC LIMIT ? OFFSET ?`, ...p, PAGE, (page - 1) * PAGE),
+      count, page, pages: Math.max(1, Math.ceil(count / PAGE)),
+    }
+  }
+  function customer(id) {
+    const c = get(`${CUSTOMER_STATS} WHERE c.id = ? GROUP BY c.id`, id)
+    if (!c) throw new AppError(404, 'Customer not found')
+    return { ...c, history: all('SELECT * FROM order_view WHERE customer_id = ? ORDER BY placed_at DESC', id) }
+  }
+  function saveCustomerNotes(id, b) {
+    customer(id)
+    run('UPDATE customers SET notes = ? WHERE id = ?', text(b.notes, 2000), id)
+    return customer(id)
+  }
+
+  return { placeWebsiteOrder, createOffline, update, setStatus, addPayment, addNote, detail, list, csv, dashboard, newCount, customers, customer, saveCustomerNotes }
+}

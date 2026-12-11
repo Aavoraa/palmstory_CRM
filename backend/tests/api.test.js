@@ -1,0 +1,142 @@
+import { test, before, after } from 'node:test'
+import assert from 'node:assert/strict'
+import { openDb } from '../src/config/db.js'
+import { createApp } from '../src/app.js'
+
+let server, base, cookie, staffCookie
+const PW = 'test-only-password'
+const call = async (method, path, body, { as = cookie, headers = {} } = {}) => {
+  const res = await fetch(base + path, {
+    method, headers: { 'Content-Type': 'application/json', 'X-CRM': '1', ...(as ? { Cookie: as } : {}), ...headers }, body: body && JSON.stringify(body),
+  })
+  const t = await res.text()
+  let data
+  try { data = JSON.parse(t) } catch { data = t }
+  return { status: res.status, data, res, cookie: res.headers.get('set-cookie')?.split(';')[0] }
+}
+const key = () => crypto.randomUUID()
+const web = (o = {}) => ({
+  clientKey: key(), payment: 'upi', promo: null, expectedTotal: 660, items: [{ slug: 'karupatti-mysore-pak', variantId: '250g', packId: 'basic', qty: 1 }],
+  customer: { firstName: 'Meena', lastName: 'R', phone: '+91 98765 43210', email: 'meena@example.com', address: '1 Car St', city: 'Madurai', state: 'Tamil Nadu', pin: '625001' }, ...o,
+})
+const shop = (o = {}) => ({
+  clientKey: key(), channel: 'walk-in', customer_name: 'Arun', phone: '', fulfilment: 'pickup', discount: 0, shipping: 0,
+  items: [{ slug: 'thattai', variant_id: '200g', pack_id: 'basic', unit_price: 180, qty: 2 }, { name: 'Loose karupatti 1 kg', unit_price: 400, qty: 1 }], ...o,
+})
+
+before(async () => {
+  const app = createApp({ db: openDb(':memory:'), setupCode: 'abc123', origins: ['http://shop.test'], limits: false })
+  await new Promise((r) => { server = app.listen(0, r) })
+  base = `http://localhost:${server.address().port}/api`
+})
+after(() => server.close())
+
+test('setup needs the code and only works once', async () => {
+  const b = { name: 'Owner', email: 'owner@example.com', password: PW }
+  assert.equal((await call('POST', '/crm/setup', { ...b, code: 'wrong' })).status, 400)
+  const r = await call('POST', '/crm/setup', { ...b, code: 'abc123' })
+  assert.equal(r.status, 200)
+  cookie = r.cookie
+  assert.equal((await call('POST', '/crm/setup', { ...b, code: 'abc123' })).status, 409)
+})
+test('nothing is readable without signing in, and cross-site writes are blocked', async () => {
+  for (const p of ['/crm/orders', '/crm/orders.csv', '/crm/customers', '/crm/dashboard', '/crm/users', '/crm/catalog']) assert.equal((await call('GET', p, null, { as: '' })).status, 401, p)
+  assert.equal((await call('POST', '/crm/orders', shop(), { headers: { 'X-CRM': '' } })).status, 403)
+  assert.equal((await call('POST', '/crm/login', { email: 'owner@example.com', password: 'nope' }, { as: '' })).status, 401)
+})
+test('website order: saved once, priced by the server', async () => {
+  const o = web()
+  const a = await call('POST', '/store/orders', o, { as: '' })
+  assert.equal(a.status, 201)
+  assert.equal(a.data.total, 660)
+  assert.equal((await call('POST', '/store/orders', o, { as: '' })).data.number, a.data.number)
+  assert.equal((await call('GET', '/crm/orders?source=website')).data.count, 1)
+  assert.equal((await call('POST', '/store/orders', web({ expectedTotal: 1 }), { as: '' })).status, 409)
+  assert.equal((await call('POST', '/store/orders', web({ items: [{ slug: 'nope', variantId: 'x', qty: 1 }] }), { as: '' })).status, 400)
+  for (const qty of [0, -1, 1.5, '2']) assert.equal((await call('POST', '/store/orders', web({ items: [{ ...web().items[0], qty }] }), { as: '' })).status, 400)
+})
+test('website order: promo, free shipping and the cash-on-delivery limit', async () => {
+  const items = [{ slug: 'signature-hamper', variantId: 'std', packId: 'premium', qty: 2 }] // (1850+120)*2
+  assert.equal((await call('POST', '/store/orders', web({ items, promo: 'PALM10', expectedTotal: 3546 }), { as: '' })).status, 201)
+  assert.equal((await call('POST', '/store/orders', web({ items, expectedTotal: 3940, payment: 'cod' }), { as: '' })).status, 400)
+  assert.equal((await call('POST', '/store/orders', web({ promo: 'constructor' }), { as: '' })).status, 201)
+})
+test('only the website may call the store address from a browser', async () => {
+  const h = async (o) => (await call('POST', '/store/orders', web(), { as: '', headers: { Origin: o } })).res.headers.get('access-control-allow-origin')
+  assert.equal(await h('http://shop.test'), 'http://shop.test')
+  assert.equal(await h('http://evil.test'), null)
+})
+test('a website order cannot overwrite a saved customer', async () => {
+  await call('POST', '/crm/orders', shop({ customer_name: 'Lakshmi', phone: '9000000001' }))
+  await call('POST', '/store/orders', web({ customer: { ...web().customer, firstName: 'Fake', phone: '9000000001' } }), { as: '' })
+  const c = (await call('GET', '/crm/customers?q=9000000001')).data.rows
+  assert.equal(c.length, 1)
+  assert.equal(c[0].name, 'Lakshmi')
+  assert.equal(c[0].orders, 2)
+  assert.equal(c[0].pin, '625001')
+})
+test('offline order: create, pay in parts, refund limits', async () => {
+  const { status, data: o } = await call('POST', '/crm/orders', shop({ discount: 60, paid_amount: 200, paid_method: 'cash' }))
+  assert.equal(status, 201)
+  assert.deepEqual([o.total, o.paid, o.source, o.status], [700, 200, 'offline', 'confirmed'])
+  const pay = (amount) => call('POST', `/crm/orders/${o.id}/payments`, { amount, method: 'upi' })
+  assert.equal((await pay(501)).status, 400)
+  assert.equal((await pay(500)).data.paid, 700)
+  assert.equal((await pay(1)).status, 400)
+  assert.equal((await pay(-701)).status, 400)
+  assert.equal((await pay(-100)).data.paid, 600)
+})
+test('offline order: a bad payment saves nothing', async () => {
+  const n = (await call('GET', '/crm/orders')).data.count
+  assert.equal((await call('POST', '/crm/orders', shop({ paid_amount: 99999, paid_method: 'cash' }))).status, 400)
+  assert.equal((await call('GET', '/crm/orders')).data.count, n)
+})
+test('offline order: validation', async () => {
+  assert.ok((await call('POST', '/crm/orders', shop({ fulfilment: 'delivery' }))).data.fields.address)
+  assert.ok((await call('POST', '/crm/orders', shop({ order_date: '2999-01-01' }))).data.fields.order_date)
+  assert.ok((await call('POST', '/crm/orders', shop({ discount: 9999 }))).data.fields.discount)
+  assert.ok((await call('POST', '/crm/orders', shop({ items: [] }))).data.fields.items)
+  assert.equal((await call('POST', '/crm/orders', shop({ order_date: '2026-01-15' }))).data.day, '2026-01-15')
+})
+test('status, editing and edit conflicts', async () => {
+  const { data: o } = await call('POST', '/crm/orders', shop())
+  const edit = { ...shop(), version: o.version, customer_name: 'Arun K' }
+  assert.equal((await call('PUT', `/crm/orders/${o.id}`, edit)).data.customer_name, 'Arun K')
+  assert.equal((await call('PUT', `/crm/orders/${o.id}`, edit)).status, 409)
+  assert.equal((await call('POST', `/crm/orders/${o.id}/status`, { status: 'dispatched' })).status, 400)
+  const c = (await call('POST', `/crm/orders/${o.id}/status`, { status: 'cancelled', reason: 'Changed mind' })).data
+  assert.equal(c.cancel_reason, 'Changed mind')
+  assert.equal((await call('PUT', `/crm/orders/${o.id}`, { ...edit, version: c.version })).status, 409)
+  assert.equal((await call('POST', `/crm/orders/${o.id}/status`, { status: 'confirmed' })).data.cancel_reason, '')
+})
+test('editing a website order keeps its source and date', async () => {
+  const o = (await call('GET', '/crm/orders?source=website')).data.rows[0]
+  const full = (await call('GET', `/crm/orders/${o.id}`)).data
+  const e = (await call('PUT', `/crm/orders/${o.id}`, { ...full, staff_note: 'Call first' })).data
+  assert.deepEqual([e.source, e.placed_at, e.total, e.items.length], ['website', full.placed_at, full.total, full.items.length])
+})
+test('lists, csv and dashboard agree', async () => {
+  const a = (await call('GET', '/crm/orders')).data
+  const w = (await call('GET', '/crm/orders?source=website')).data
+  const o = (await call('GET', '/crm/orders?source=offline')).data
+  assert.equal(a.count, w.count + o.count)
+  assert.equal((await call('GET', '/crm/orders?q=%25')).data.count, 0)
+  assert.equal((await call('GET', '/crm/orders?q=TPS-1001')).data.count, 1)
+  await call('POST', '/crm/orders', shop({ customer_name: '=HYPERLINK("x")' }))
+  const csv = (await call('GET', '/crm/orders.csv')).data
+  assert.match(csv, /"'=HYPERLINK/)
+  const d = (await call('GET', '/crm/dashboard')).data
+  assert.equal(d.today.website.sales, w.sum)
+  assert.equal(d.days.length, 14)
+})
+test('staff cannot manage the team; a switched-off login stops at once', async () => {
+  await call('POST', '/crm/users', { name: 'Staff', email: 'staff@example.com', password: PW, role: 'staff' })
+  staffCookie = (await call('POST', '/crm/login', { email: 'STAFF@example.com', password: PW }, { as: '' })).cookie
+  assert.equal((await call('GET', '/crm/orders', null, { as: staffCookie })).status, 200)
+  assert.equal((await call('GET', '/crm/users', null, { as: staffCookie })).status, 403)
+  assert.equal((await call('PUT', '/crm/users/1', { active: false }, { as: staffCookie })).status, 403)
+  assert.equal((await call('PUT', '/crm/users/1', { active: false })).status, 400)
+  const list = (await call('PUT', '/crm/users/2', { active: false })).data
+  assert.ok(list.every((u) => !('password_hash' in u)))
+  assert.equal((await call('GET', '/crm/orders', null, { as: staffCookie })).status, 401)
+})
