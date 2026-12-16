@@ -270,7 +270,7 @@ export function invoiceService(db, orders) {
   async function fromQuotation(id) {
     const q = await get('SELECT id, number FROM quotations WHERE id = ?', int(id))
     if (!q) throw new AppError(409, 'This quotation was deleted. Reload the page.')
-    const made = await get("SELECT number FROM invoices WHERE cancelled_at = '' AND json_extract(data, '$.quotation.id') = ?", q.id)
+    const made = await get("SELECT number FROM invoices WHERE cancelled_at = '' AND CAST(json_extract(data, '$.quotation.id') AS INTEGER) = ?", q.id)
     if (made) throw new AppError(409, `Quotation ${q.number} already has invoice ${made.number}`)
     return q
   }
@@ -316,7 +316,7 @@ export function invoiceService(db, orders) {
   async function list(q) {
     const view = ['created', 'todo'].includes(q.view) ? q.view : 'all'
     const created = `SELECT i.id AS key, i.order_id, o.number AS order_number, i.number, json_extract(i.data, '$.buyer.name') AS name, json_extract(i.data, '$.order.phone') AS phone,
-          i.created_at AS date, json_extract(i.data, '$.order.total') AS total, i.cancelled_at != '' AS cancelled FROM invoices i LEFT JOIN orders o ON o.id = i.order_id`
+          i.created_at AS date, CAST(json_extract(i.data, '$.order.total') AS NUMERIC) AS total, CASE WHEN i.cancelled_at != '' THEN 1 ELSE 0 END AS cancelled FROM invoices i LEFT JOIN orders o ON o.id = i.order_id`
     const todo = `SELECT id AS key, id AS order_id, number AS order_number, NULL AS number, customer_name AS name, phone, placed_at AS date, total, 0 AS cancelled FROM orders o
           WHERE status != 'cancelled' AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.order_id = o.id AND i.cancelled_at = '')`
     const from = `(${{ created, todo }[view] || `${created} UNION ALL ${todo}`})`
@@ -325,7 +325,7 @@ export function invoiceService(db, orders) {
     const p = [s, s, s, s]
     const count = (await get(`SELECT COUNT(*) n FROM ${from} WHERE ${where}`, ...p)).n
     const page = Math.max(1, parseInt(q.page, 10) || 1)
-    const rows = await all(`SELECT * FROM ${from} WHERE ${where} ORDER BY date DESC, number DESC, key DESC LIMIT ? OFFSET ?`, ...p, PAGE, (page - 1) * PAGE)
+    const rows = await all(`SELECT * FROM ${from} WHERE ${where} ORDER BY date DESC, COALESCE(number, '') DESC, key DESC LIMIT ? OFFSET ?`, ...p, PAGE, (page - 1) * PAGE)
     return { view, rows, count, page, pages: Math.max(1, Math.ceil(count / PAGE)) }
   }
 

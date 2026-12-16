@@ -26,7 +26,7 @@ const call = async (method, path, body, as = cookie) => {
 }
 before(async () => {
   rows = [HEAD, meta('1', 'Meena', '+919876543210'), meta('2', '=EVIL()', '+14155550100')]
-  const app = createApp({ db: await openDb(':memory:'), setupCode: 'x', limits: false, sheetFetch: fake })
+  const app = createApp({ db: await openDb(process.env.TEST_DB || ':memory:'), setupCode: 'x', limits: false, sheetFetch: fake })
   await new Promise((r) => { server = app.listen(0, r) })
   base = `http://localhost:${server.address().port}/api`
   cookie = (await call('POST', '/setup', { code: 'x', name: 'Owner', email: 'o@example.com', password: 'test-only-password' })).cookie

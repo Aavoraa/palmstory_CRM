@@ -5,8 +5,8 @@ import { createApp } from './app.js'
 const env = process.env
 const onVercel = !!env.VERCEL && env.VERCEL_ENV !== 'development'
 // Vercel deletes a function's files whenever it stops, so a database file there would lose every order
-if (onVercel && !env.TURSO_DATABASE_URL) throw new Error('Not started: TURSO_DATABASE_URL is missing. Connect a Turso database to this Vercel project first (see README.md).')
-const db = await openDb(env.TURSO_DATABASE_URL || env.DATABASE_PATH || './data/palmstory.db', env.TURSO_AUTH_TOKEN)
+if (onVercel && !env.DATABASE_URL) throw new Error('Not started: DATABASE_URL is missing. Connect a Neon database to this Vercel project first (see README.md).')
+const db = await openDb(env.DATABASE_URL || env.DATABASE_PATH || './data/palmstory.db')
 const noUsers = !(await db.get('SELECT 1 FROM users'))
 // hosted, a made-up code would differ in every copy of the server
 if (onVercel && noUsers && !env.SETUP_CODE) throw new Error('Not started: set SETUP_CODE in the Vercel project settings. It is needed to create the first login.')
