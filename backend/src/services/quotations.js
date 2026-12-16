@@ -54,7 +54,7 @@ export function quotationService(db) {
   async function detail(id) {
     const r = await get('SELECT q.*, u.name AS user FROM quotations q LEFT JOIN users u ON u.id = q.created_by WHERE q.id = ?', id)
     if (!r) throw new AppError(404, 'Quotation not found')
-    const invoice = await get("SELECT id, number FROM invoices WHERE cancelled_at = '' AND json_extract(data, '$.quotation.id') = ?", id) || null
+    const invoice = await get("SELECT id, number FROM invoices WHERE cancelled_at = '' AND CAST(json_extract(data, '$.quotation.id') AS INTEGER) = ?", id) || null
     const { term_list, extra_terms = [], ...data } = JSON.parse(r.data)
     return { ...data, invoice, terms: term_list || [...DEFAULTS.terms, ...extra_terms], standard_terms: DEFAULTS.terms, id: r.id, number: r.number, version: r.version, created_at: r.created_at, updated_at: r.updated_at, user: r.user }
   }
@@ -87,8 +87,8 @@ export function quotationService(db) {
   async function list(q) {
     const s = `%${text(q.q, 80).replace(/[\\%_]/g, '\\$&')}%`
     const from = `(SELECT id, number, json_extract(data, '$.to') AS name, json_extract(data, '$.company') AS company, json_extract(data, '$.phone') AS phone,
-      json_extract(data, '$.date') AS date, json_extract(data, '$.total') AS total,
-      (SELECT i.number FROM invoices i WHERE i.cancelled_at = '' AND json_extract(i.data, '$.quotation.id') = quotations.id) AS invoice FROM quotations)`
+      json_extract(data, '$.date') AS date, CAST(json_extract(data, '$.total') AS NUMERIC) AS total,
+      (SELECT i.number FROM invoices i WHERE i.cancelled_at = '' AND CAST(json_extract(i.data, '$.quotation.id') AS INTEGER) = quotations.id) AS invoice FROM quotations)`
     const where = ['number', 'name', 'company', 'phone'].map((c) => `${c} LIKE ? ESCAPE '\\'`).join(' OR ')
     const count = (await get(`SELECT COUNT(*) n FROM ${from} WHERE ${where}`, s, s, s, s)).n
     const page = Math.max(1, parseInt(q.page, 10) || 1)

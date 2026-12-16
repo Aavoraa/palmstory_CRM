@@ -15,7 +15,7 @@ const quote = (o = {}) => ({
 })
 
 before(async () => {
-  const app = createApp({ db: await openDb(':memory:'), setupCode: 'abc123', limits: false })
+  const app = createApp({ db: await openDb(process.env.TEST_DB || ':memory:'), setupCode: 'abc123', limits: false })
   await new Promise((r) => { server = app.listen(0, r) })
   base = `http://localhost:${server.address().port}/api/crm`
   cookie = (await call('POST', '/setup', { name: 'Owner', email: 'owner@example.com', password: 'test-only-password', code: 'abc123' })).cookie

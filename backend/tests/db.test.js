@@ -7,10 +7,10 @@ import { openDb } from '../src/config/db.js'
 import { orderService } from '../src/services/orders.js'
 import { quotationService } from '../src/services/quotations.js'
 
-for (const kind of ['memory', 'file']) {
+for (const kind of ['memory', 'file', 'postgres']) {
   test(`${kind}: transactions save everything or nothing, and wait for each other`, async () => {
     const dir = mkdtempSync(join(tmpdir(), 'tps-'))
-    const db = await openDb(kind === 'memory' ? ':memory:' : join(dir, 'a.db'))
+    const db = await openDb({ memory: ':memory:', postgres: 'pglite:', file: join(dir, 'a.db') }[kind])
     await assert.rejects(db.tx(async () => { await db.run("INSERT INTO settings VALUES ('a', '1')"); await db.tx(async () => { throw new Error('stop') }) }), /stop/)
     assert.equal(await db.get("SELECT * FROM settings WHERE key = 'a'"), undefined)
 
@@ -26,7 +26,7 @@ for (const kind of ['memory', 'file']) {
     const edit = { ...many[0], to: 'New' }
     const r = await Promise.allSettled([quotes.update(many[0].id, edit), quotes.update(many[0].id, edit)])
     assert.deepEqual(r.map((x) => x.status).sort(), ['fulfilled', 'rejected'])
-    db.close()
+    await db.close()
     try { rmSync(dir, { recursive: true }) } catch { /* Windows can hold on to the file until the test ends */ }
   })
 }

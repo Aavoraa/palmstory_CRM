@@ -77,10 +77,10 @@ Any host that runs Node.js **with a persistent disk** works.
 
 ### Vercel
 
-`vercel.json` sets up two services on one domain: `backend` for `/api/…` and `app` for everything else. The browser calls `/api` on the same address, so no service bindings are needed. Vercel doesn't keep files, so the data lives in [Turso](https://vercel.com/marketplace/tursocloud) (SQLite online).
+`vercel.json` sets up two services on one domain: `backend` for `/api/…` and `app` for everything else. The browser calls `/api` on the same address, so no service bindings are needed. Vercel doesn't keep files, so the data lives in [Neon](https://vercel.com/marketplace/neon) (Postgres).
 
 1. Import this repository in Vercel. The first deployment fails on purpose until a database is connected.
-2. Add **Turso Cloud** from the project's Storage tab, in **Mumbai**, the same region as the server (`bom1`). Far apart, saving becomes slow. This adds `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`.
+2. Add **Neon** from the project's Storage tab, in **Singapore**, the same region as the server (`sin1`). Far apart, saving becomes slow. Connect it to Production only, so that test deployments never touch real data. This adds `DATABASE_URL`.
 3. Add these settings (Environment Variables):
    - `SETUP_CODE`: a long random code for creating the owner login
    - `FRONTEND_URL`: the website's address, e.g. `https://thepalmstory.in`
@@ -91,8 +91,8 @@ The limit on wrong passwords is counted separately in each running copy of the s
 
 ## Backups and tests
 
-`npm run backup` saves a copy of the database into `backend/backups`. With `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` in `backend/.env` it saves the online one; remove them afterwards, or the CRM on this computer uses the online database too. Run it daily and keep copies somewhere else.
-`npm test` runs the server tests.
+`npm run backup` saves a copy of the database into `backend/backups`. With `DATABASE_URL` in `backend/.env` it saves the online one; remove it afterwards, or the CRM on this computer uses the online database too. Run it daily and keep copies somewhere else.
+`npm test` runs the server tests, on both SQLite and Postgres.
 
 ## Not included yet
 

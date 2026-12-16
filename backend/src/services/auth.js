@@ -39,7 +39,7 @@ export function authService(db, setupCode) {
     const h = await hash(checkPassword(b.password))
     return tx(async () => {
       if (!(await stillAllowed())) throw new AppError(409, 'Setup is already done. Please sign in.')
-      if (await get('SELECT id FROM users WHERE email = ?', email)) throw bad('This email already has a login', { email: 'This email already has a login' })
+      if (await get('SELECT id FROM users WHERE lower(email) = lower(?)', email)) throw bad('This email already has a login', { email: 'This email already has a login' })
       return (await run('INSERT INTO users (name, email, password_hash, role, created_at) VALUES (?,?,?,?,?)', name, email, h, role, now())).lastInsertRowid
     })
   }
@@ -51,7 +51,7 @@ export function authService(db, setupCode) {
       return startSession(await addUser(b, 'owner', needsSetup))
     },
     async login(b) {
-      const u = await get('SELECT * FROM users WHERE email = ? AND active = 1', text(b.email))
+      const u = await get('SELECT * FROM users WHERE lower(email) = lower(?) AND active = 1', text(b.email))
       const ok = await verify(String(b.password ?? '').slice(0, 200), u ? u.password_hash : await decoy)
       if (!u || !ok) throw new AppError(401, 'Email or password is incorrect')
       return startSession(u.id)

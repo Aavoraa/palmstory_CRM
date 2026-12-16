@@ -339,7 +339,7 @@ export function orderService(db) {
     const count = (await get(`SELECT COUNT(*) n FROM customers c ${w}`, ...p)).n
     const page = Math.max(1, parseInt(q.page, 10) || 1)
     return {
-      rows: await all(`${CUSTOMER_STATS} ${w} GROUP BY c.id ORDER BY last_order DESC, c.id DESC LIMIT ? OFFSET ?`, ...p, PAGE, (page - 1) * PAGE),
+      rows: await all(`${CUSTOMER_STATS} ${w} GROUP BY c.id ORDER BY COALESCE(MAX(o.placed_at), '') DESC, c.id DESC LIMIT ? OFFSET ?`, ...p, PAGE, (page - 1) * PAGE),
       count, page, pages: Math.max(1, Math.ceil(count / PAGE)),
     }
   }

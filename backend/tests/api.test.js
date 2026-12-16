@@ -26,7 +26,7 @@ const shop = (o = {}) => ({
 })
 
 before(async () => {
-  const app = createApp({ db: await openDb(':memory:'), setupCode: 'abc123', origins: ['http://shop.test'], limits: false })
+  const app = createApp({ db: await openDb(process.env.TEST_DB || ':memory:'), setupCode: 'abc123', origins: ['http://shop.test'], limits: false })
   await new Promise((r) => { server = app.listen(0, r) })
   base = `http://localhost:${server.address().port}/api`
 })

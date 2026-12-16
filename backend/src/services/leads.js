@@ -16,8 +16,8 @@ export function leadService(db) {
     let added = 0
     for (const l of list) {
       const r = await run(
-        `INSERT OR IGNORE INTO leads (external_id, sheet_id, platform, name, phone, phone_text, email, city, campaign, ad, form, answers, created_at)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        `INSERT INTO leads (external_id, sheet_id, platform, name, phone, phone_text, email, city, campaign, ad, form, answers, created_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT (external_id) DO NOTHING`,
         l.external_id, sheetId, l.platform, l.name, l.phone, l.phone_text, l.email, l.city, l.campaign, l.ad, l.form, JSON.stringify(l.answers), l.created_at,
       )
       if (!r.changes) continue
