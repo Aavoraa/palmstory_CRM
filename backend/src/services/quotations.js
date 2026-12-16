@@ -1,0 +1,101 @@
+/* Price quotations. Unlike an invoice, a quotation can be edited or deleted, and GST is added on top of its prices. */
+import { AppError, bad, text, int, isDate, phone10, now } from './validate.js'
+
+const PAGE = 25
+// The wording of The Palm Story's own quotation form. A new quotation starts with these terms; each can be removed, and others added.
+export const DEFAULTS = {
+  gst_rate: 5,
+  contact: '+91 90039 81546',
+  terms: [
+    'Please verify all product prices, quantities and packaging details before confirming the order.',
+    '70% advance payment is required to confirm the order.',
+    'The remaining 30% must be paid one day before dispatch.',
+    '5% GST will be applicable.',
+    'Delivery charges will be extra.',
+  ],
+}
+
+/** Line amounts are whole rupees; GST and the grand total are in paise */
+export function quoteTotals(items, rate) {
+  const subtotal = items.reduce((s, i) => s + i.amount, 0)
+  const gst = Math.round(subtotal * rate)
+  return { subtotal, gst, total: subtotal * 100 + gst }
+}
+
+export function quotationService(db) {
+  const get = (sql, ...a) => db.prepare(sql).get(...a)
+  const run = (sql, ...a) => db.prepare(sql).run(...a)
+
+  function parse(b) {
+    const fields = {}
+    const q = {
+      to: text(b.to, 120), company: text(b.company, 120), address: text(b.address, 400), phone: phone10(b.phone), date: text(b.date, 10),
+      contact: text(b.contact, 60),
+      // not called "terms": quotations made earlier have a copy under that name which was changed by the GST rate
+      term_list: (Array.isArray(b.terms) ? b.terms : DEFAULTS.terms).map((t) => text(t, 400).replace(/\s+/g, ' ')).filter(Boolean).slice(0, 40),
+    }
+    if (!q.to && !q.company) fields.to = 'Enter a name or a company'
+    if (text(b.phone) && !q.phone) fields.phone = 'Enter a 10-digit mobile number'
+    if (!isDate(q.date)) fields.date = 'Choose a date'
+    const rate = text(String(b.gst_rate ?? ''), 10) || '0' // empty means no GST
+    if (!/^\d{1,2}(\.\d{1,2})?$/.test(rate) || Number(rate) > 40) fields.gst_rate = 'Enter 0 to 40'
+    q.gst_rate = Number(rate)
+    q.items = (Array.isArray(b.items) ? b.items.slice(0, 200) : []).map((i, n) => {
+      const item = { name: text(i?.name, 160), unit: text(i?.unit, 30), qty: typeof i?.qty === 'number' ? i.qty : NaN, unit_price: int(i?.unit_price) }
+      if (!item.name) fields[`name:${n}`] = 'Enter the product'
+      if (!(item.qty > 0 && item.qty <= 1e5) || Math.round(item.qty * 1000) / 1000 !== item.qty) fields[`qty:${n}`] = 'Enter a quantity'
+      if (!(item.unit_price >= 0 && item.unit_price <= 1e6)) fields[`unit_price:${n}`] = 'Enter a price'
+      return { ...item, amount: Math.round(item.qty * item.unit_price) }
+    })
+    if (!q.items.length) fields.items = 'Add at least one product'
+    if (Object.keys(fields).length) throw bad('Please check the highlighted fields', fields)
+    return { ...q, ...quoteTotals(q.items, q.gst_rate) }
+  }
+
+  function detail(id) {
+    const r = get('SELECT q.*, u.name AS user FROM quotations q LEFT JOIN users u ON u.id = q.created_by WHERE q.id = ?', id)
+    if (!r) throw new AppError(404, 'Quotation not found')
+    const invoice = get("SELECT id, number FROM invoices WHERE cancelled_at = '' AND json_extract(data, '$.quotation.id') = ?", id) || null
+    const { term_list, extra_terms = [], ...data } = JSON.parse(r.data)
+    return { ...data, invoice, terms: term_list || [...DEFAULTS.terms, ...extra_terms], standard_terms: DEFAULTS.terms, id: r.id, number: r.number, version: r.version, created_at: r.created_at, updated_at: r.updated_at, user: r.user }
+  }
+
+  function create(b, user) {
+    const clientKey = text(b.clientKey, 64)
+    if (clientKey.length < 16) throw bad('Missing quotation key')
+    return db.transaction(() => {
+      const repeat = get('SELECT id FROM quotations WHERE client_key = ?', clientKey) // pressed twice, or retried
+      if (repeat) return detail(repeat.id)
+      const id = Number(run('INSERT INTO quotations (client_key, data, created_by, created_at, updated_at) VALUES (?,?,?,?,?)', clientKey, JSON.stringify(parse(b)), user.id, now(), now()).lastInsertRowid)
+      run('UPDATE quotations SET number = ? WHERE id = ?', `QT-${1000 + id}`, id)
+      return detail(id)
+    }).immediate()
+  }
+
+  function update(id, b) {
+    const old = detail(id)
+    if (b.version !== old.version) throw new AppError(409, 'Someone else changed this quotation while you were editing. Reload it and try again.')
+    run('UPDATE quotations SET data = ?, updated_at = ?, version = version + 1 WHERE id = ?', JSON.stringify(parse(b)), now(), id)
+    return detail(id)
+  }
+
+  function remove(id) {
+    detail(id)
+    run('DELETE FROM quotations WHERE id = ?', id)
+    return { ok: true }
+  }
+
+  function list(q) {
+    const s = `%${text(q.q, 80).replace(/[\\%_]/g, '\\$&')}%`
+    const from = `(SELECT id, number, json_extract(data, '$.to') AS name, json_extract(data, '$.company') AS company, json_extract(data, '$.phone') AS phone,
+      json_extract(data, '$.date') AS date, json_extract(data, '$.total') AS total,
+      (SELECT i.number FROM invoices i WHERE i.cancelled_at = '' AND json_extract(i.data, '$.quotation.id') = quotations.id) AS invoice FROM quotations)`
+    const where = ['number', 'name', 'company', 'phone'].map((c) => `${c} LIKE ? ESCAPE '\\'`).join(' OR ')
+    const count = get(`SELECT COUNT(*) n FROM ${from} WHERE ${where}`, s, s, s, s).n
+    const page = Math.max(1, parseInt(q.page, 10) || 1)
+    const rows = db.prepare(`SELECT * FROM ${from} WHERE ${where} ORDER BY id DESC LIMIT ? OFFSET ?`).all(s, s, s, s, PAGE, (page - 1) * PAGE)
+    return { rows, count, page, pages: Math.max(1, Math.ceil(count / PAGE)) }
+  }
+
+  return { create, update, remove, detail, list, defaults: () => ({ ...DEFAULTS, standard_terms: DEFAULTS.terms }) }
+}

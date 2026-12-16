@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation, Link, ScrollRestoration } from 'react-router-dom'
-import { LayoutDashboard, ShoppingBag, Users, Settings as Cog, Plus, LogOut } from 'lucide-react'
-import { api, signOut, useLoad } from './api'
+import { LayoutDashboard, ShoppingBag, Users, Settings as Cog, FileText, ScrollText, Plus, LogOut } from 'lucide-react'
+import { api, signOut, useLatestVersion, useLoad } from './api'
 import { Alert, useToast } from './ui'
 import Login from './pages/Login'
 
-const NAV = [['/', 'Overview', LayoutDashboard], ['/orders', 'Orders', ShoppingBag], ['/customers', 'Customers', Users], ['/settings', 'Settings', Cog]]
+const NAV = [['/', 'Overview', LayoutDashboard], ['/orders', 'Orders', ShoppingBag], ['/quotations', 'Quotations', ScrollText], ['/invoices', 'Invoices', FileText], ['/customers', 'Customers', Users], ['/settings', 'Settings', Cog]]
 
 export default function App() {
   const [session, setSession] = useState(null)
@@ -26,6 +26,7 @@ export default function App() {
 
 function Shell({ user }) {
   const { pathname } = useLocation()
+  useLatestVersion(pathname)
   const toast = useToast()
   const leave = async () => { if (!(await signOut())) toast('Couldn’t sign out. Check your connection and try again.') }
   const { data, reload } = useLoad('/new-count', { poll: 30 })
@@ -37,7 +38,10 @@ function Shell({ user }) {
   const count = data?.count || 0
   useEffect(() => { document.title = `${count ? `(${count}) ` : ''}The Palm Story orders` }, [count])
 
-  const badge = count > 0 && <span className="num rounded-full bg-[#F3C77B] px-1.5 text-xs leading-5 font-bold text-espresso">{count}<span className="sr-only"> new</span></span>
+  const badgeFor = (to) => {
+    const [n, word] = { '/orders': [count, 'new'] }[to] || []
+    return n > 0 && <span className="num rounded-full bg-[#F3C77B] px-1.5 text-xs leading-5 font-bold text-espresso">{n}<span className="sr-only"> {word}</span></span>
+  }
   return (
     <div className="lg:pl-56">
       <aside className="screen fixed inset-y-0 left-0 hidden w-56 flex-col bg-espresso px-3 py-6 text-[#EFE3D5] lg:flex">
@@ -49,7 +53,7 @@ function Shell({ user }) {
         <nav className="grid gap-1" aria-label="Main">
           {NAV.map(([to, label, Icon]) => (
             <NavLink key={to} to={to} end={to === '/'} className={({ isActive }) => `flex items-center gap-3 rounded-lg px-3 py-2.5 font-medium ${isActive ? 'bg-white/12 text-white' : 'hover:bg-white/6'}`}>
-              <Icon size={18} /> <span className="flex-1">{label}</span>{to === '/orders' && badge}
+              <Icon size={18} /> <span className="flex-1">{label}</span>{badgeFor(to)}
             </NavLink>
           ))}
         </nav>
@@ -72,11 +76,11 @@ function Shell({ user }) {
       </main>
       <ScrollRestoration />
 
-      <nav className="screen fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 border-t border-line bg-white lg:hidden" aria-label="Main">
+      <nav className="screen fixed inset-x-0 bottom-0 z-40 grid grid-cols-6 border-t border-line bg-white lg:hidden" aria-label="Main">
         {NAV.map(([to, label, Icon]) => (
-          <NavLink key={to} to={to} end={to === '/'} className={({ isActive }) => `relative grid justify-items-center gap-0.5 py-2 text-xs font-medium ${isActive ? 'text-cocoa' : 'text-muted'}`}>
-            <Icon size={21} />{label}
-            {to === '/orders' && badge && <span className="absolute top-0.5 left-[calc(50%+6px)]">{badge}</span>}
+          <NavLink key={to} to={to} end={to === '/'} className={({ isActive }) => `relative grid justify-items-center gap-0.5 py-2 text-[11px] font-medium ${isActive ? 'text-cocoa' : 'text-muted'}`}>
+            <Icon size={21} />{label === 'Quotations' ? 'Quotes' : label}
+            {badgeFor(to) && <span className="absolute top-0.5 left-[calc(50%+6px)]">{badgeFor(to)}</span>}
           </NavLink>
         ))}
       </nav>

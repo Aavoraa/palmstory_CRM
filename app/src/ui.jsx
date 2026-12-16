@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from 'react'
 import { X } from 'lucide-react'
-import { paymentState, statusLabel } from './api'
+import { LEAD_STATUS, paymentState, statusLabel } from './api'
 
 /* ───────── toast (also read out by screen readers) ───────── */
 const ToastContext = createContext(() => {})
@@ -99,6 +99,10 @@ const STATUS_STYLE = {
 }
 export function Status({ order }) {
   return <span className={`inline-block rounded-md px-2 py-0.5 text-[13px] font-semibold whitespace-nowrap ${STATUS_STYLE[order.status]}`}>{statusLabel(order.status, order.fulfilment)}</span>
+}
+const LEAD_STYLE = { new: 'bg-[#FBE9E6] text-[#8A2318]', contacted: 'bg-[#FBF0DA] text-[#74500F]', interested: 'bg-[#E8EEF7] text-[#2A4A78]', won: 'bg-[#E6F1E4] text-[#2C5A22]', lost: 'bg-[#EEEAE6] text-[#5D534C]' }
+export function LeadStatus({ status }) {
+  return <span className={`inline-block rounded-md px-2 py-0.5 text-[13px] font-semibold whitespace-nowrap ${LEAD_STYLE[status]}`}>{LEAD_STATUS[status]}</span>
 }
 export function Source({ source }) {
   return (

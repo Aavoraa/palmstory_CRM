@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useBlocker, useNavigate, useParams } from 'react-router-dom'
+import { useBlocker, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Plus, Trash2 } from 'lucide-react'
 import { api, CHANNELS, METHODS, day, digits, money, todayIndia, useLoad } from '../api'
 import { Alert, Choices, Field, Loaded, useToast } from '../ui'
@@ -7,23 +7,24 @@ import { Alert, Choices, Field, Loaded, useToast } from '../ui'
 /** Enter an offline order, or edit any order */
 export default function OrderForm() {
   const { id } = useParams()
+  const leadId = useSearchParams()[0].get('lead')
   const catalog = useLoad('/catalog')
-  const order = useLoad(id ? `/orders/${id}` : '/session')
+  const order = useLoad(id ? `/orders/${id}` : leadId ? `/leads/${encodeURIComponent(leadId)}` : '/session')
   return (
     <>
       <h1 className="mb-6">{id ? `Edit order ${order.data?.number || ''}` : 'New offline order'}</h1>
-      <Loaded state={catalog}>{(c) => <Loaded state={order}>{(o) => <Form catalog={c} order={id ? o : null} />}</Loaded>}</Loaded>
+      <Loaded state={catalog}>{(c) => <Loaded state={order}>{(o) => <Form catalog={c} order={id ? o : null} lead={!id && leadId ? o : null} />}</Loaded>}</Loaded>
     </>
   )
 }
 
 const BLANK = {
-  channel: 'walk-in', fulfilment: 'pickup', customer_name: '', phone: '', email: '', address: '', apartment: '', city: '', state: 'Tamil Nadu', pin: '',
-  due_date: '', gift: false, gift_note: '', staff_note: '', discount: '', shipping: '', items: [], paid_amount: '', paid_method: 'cash', handedOver: false,
+  channel: 'phone', fulfilment: 'delivery', customer_name: '', phone: '', email: '', address: '', apartment: '', city: '', state: 'Tamil Nadu', pin: '',
+  due_date: '', gift: false, gift_note: '', staff_note: '', discount: '', shipping: '', items: [], paid_amount: '', paid_method: 'cash',
 }
 let rowId = 0
 
-function Form({ catalog, order }) {
+function Form({ catalog, order, lead }) {
   const nav = useNavigate()
   const toast = useToast()
   const [f, setF] = useState(() =>
@@ -33,7 +34,13 @@ function Form({ catalog, order }) {
           gift: !!order.gift, discount: String(order.discount || ''), shipping: String(order.shipping || ''), order_date: order.day,
           items: order.items.map((i) => ({ ...i, key: ++rowId, unit_price: String(i.unit_price), qty: String(i.qty) })),
         }
-      : { ...BLANK, order_date: todayIndia() },
+      : {
+          ...BLANK, order_date: todayIndia(),
+          ...(lead && {
+            channel: lead.platform === 'Instagram' ? 'instagram' : 'other', customer_name: lead.name, phone: lead.phone || lead.phone_text, email: lead.email, city: lead.city,
+            ...(lead.customer || {}).name && { customer_name: lead.customer.name },
+          }),
+        },
   )
   const [err, setErr] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -81,7 +88,8 @@ function Form({ catalog, order }) {
   const subtotal = f.items.reduce((s, i) => s + num(i.unit_price) * num(i.qty), 0)
   const total = subtotal - num(f.discount) + num(f.shipping)
 
-  const setChannel = (channel) => change({ channel, ...(order ? {} : { fulfilment: channel === 'walk-in' ? 'pickup' : 'delivery' }) })
+  // walk-in and pickup are no longer offered, but older orders that used them keep them
+  const channels = catalog.channels.filter((c) => c !== 'walk-in' || order?.channel === c)
 
   const submit = async (e) => {
     e.preventDefault()
@@ -90,7 +98,7 @@ function Form({ catalog, order }) {
     const body = {
       ...f, discount: num(f.discount), shipping: num(f.shipping), paid_amount: num(f.paid_amount),
       items: f.items.map((i) => ({ ...i, unit_price: num(i.unit_price), qty: num(i.qty) })),
-      ...(order ? { version: order.version } : { clientKey: clientKey.current, status: f.fulfilment === 'pickup' && f.handedOver ? 'delivered' : 'confirmed' }),
+      ...(order ? { version: order.version } : { clientKey: clientKey.current, lead_id: lead?.id, status: 'confirmed' }),
     }
     try {
       const saved = await api(order ? 'PUT' : 'POST', order ? `/orders/${order.id}` : '/orders', body)
@@ -110,8 +118,8 @@ function Form({ catalog, order }) {
         <section className="panel grid gap-5 p-5">
           {order?.channel === 'website'
             ? <p className="text-sm text-muted">This order came from the website.</p>
-            : <Choices label="Where did the order come from?" value={f.channel} onChange={setChannel} options={catalog.channels.map((c) => [c, CHANNELS[c]])} />}
-          <Choices label="How will they get it?" value={f.fulfilment} onChange={(v) => change({ fulfilment: v })} options={[['pickup', 'Pickup'], ['delivery', 'Delivery']]} />
+            : <Choices label="Where did the order come from?" value={f.channel} onChange={(channel) => change({ channel })} options={channels.map((c) => [c, CHANNELS[c]])} />}
+          {order?.fulfilment === 'pickup' && <Choices label="How will they get it?" value={f.fulfilment} onChange={(v) => change({ fulfilment: v })} options={[['pickup', 'Pickup'], ['delivery', 'Delivery']]} />}
         </section>
 
         <section className="panel p-5">
@@ -181,7 +189,6 @@ function Form({ catalog, order }) {
                 <Field as="select" label="Paid by" {...bind('paid_method')}>{Object.entries(METHODS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Field>
               </div>
               {total > 0 && num(f.paid_amount) !== total && <button type="button" className="link justify-self-start text-sm" onClick={() => change({ paid_amount: String(total) })}>Received the full {money(total)}</button>}
-              {f.fulfilment === 'pickup' && <label className="flex items-center gap-2.5 border-t border-line pt-4"><input type="checkbox" className="h-5 w-5 accent-cocoa" checked={f.handedOver} onChange={(e) => change({ handedOver: e.target.checked })} /> Customer has taken it</label>}
             </>
           )}
         {err && <Alert>{err.message}</Alert>}
@@ -218,7 +225,7 @@ function Item({ i, product, packaging, onChange, onRemove }) {
 }
 
 /** Suggests saved customers while typing a mobile number or name */
-function KnownCustomers({ phone, name, onPick }) {
+export function KnownCustomers({ phone, name, onPick }) {
   const [rows, setRows] = useState([])
   const q = phone.trim().length >= 4 ? phone.replace(/\D/g, '').slice(-10) : name.trim().length >= 3 ? name.trim() : ''
   useEffect(() => {

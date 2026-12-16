@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
 import { api, signOut, useLoad } from '../api'
+import InvoiceSettings from './InvoiceSettings'
 import { Alert, Dialog, Field, Loaded, useToast } from '../ui'
 
 export default function Settings() {
@@ -15,6 +16,7 @@ export default function Settings() {
           <div><b>{user.name}</b><p className="text-sm text-muted">{user.email}</p></div>
           <button className="btn lg:hidden" onClick={leave}>Sign out</button>
         </section>
+        {user.role === 'owner' && <InvoiceSettings />}
         {user.role === 'owner' && <Team me={user} />}
         <Password />
       </div>

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Link, useParams } from 'react-router-dom'
-import { ArrowLeft, Gift, MessageCircle, Pencil, Phone, Printer } from 'lucide-react'
+import { ArrowLeft, FileText, Gift, MessageCircle, Pencil, Phone, Printer } from 'lucide-react'
 import { api, CHANNELS, METHODS, PAY_PREF, STATUS_KEYS, day, dayTime, digits, money, statusLabel, useLoad } from '../api'
 import { Alert, Choices, Dialog, Field, Loaded, Payment, Source, Status, useToast } from '../ui'
 
@@ -62,6 +62,7 @@ function Body({ o, onChange }) {
         </div>
         <div className="flex flex-wrap gap-2">
           <button className="btn" onClick={() => window.print()}><Printer size={16} /> Print slip</button>
+          {(o.invoice || o.status !== 'cancelled') && <Link className="btn" to={`/orders/${o.id}/invoice`}><FileText size={16} /> {o.invoice ? 'View invoice' : 'Create invoice'}</Link>}
           {!closed && <Link className="btn" to={`/orders/${o.id}/edit`}><Pencil size={16} /> Edit</Link>}
           {next && <button className="btn btn-main" aria-busy={busy} onClick={() => choose(next[0])}>{next[1]}</button>}
         </div>

@@ -8,7 +8,7 @@ import { crmRoutes } from './routes/crm.js'
 
 const CRM_DIST = fileURLToPath(new URL('../../app/dist', import.meta.url))
 
-export function createApp({ db, setupCode, origins = [], production = false, trustProxy = 0, limits = true }) {
+export function createApp({ db, setupCode, origins = [], production = false, trustProxy = 0, limits = true, sheetFetch }) {
   const app = express()
   app.set('trust proxy', trustProxy)
   app.use(helmet({ contentSecurityPolicy: { directives: { upgradeInsecureRequests: production ? [] : null } }, strictTransportSecurity: production }))
@@ -18,7 +18,9 @@ export function createApp({ db, setupCode, origins = [], production = false, tru
 
   app.get('/api/health', (_req, res) => res.json({ ok: true }))
   app.use('/api/store', storeRoutes({ db, origins, limit }))
-  app.use('/api/crm', crmRoutes({ db, setupCode, production, limit }))
+  const crm = crmRoutes({ db, setupCode, production, limit, sheetFetch })
+  app.locals.syncLeads = crm.syncLeads
+  app.use('/api/crm', crm)
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }))
 
   if (existsSync(CRM_DIST)) {
