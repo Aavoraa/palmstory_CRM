@@ -16,8 +16,8 @@ export function storeRoutes({ db, origins, limit }) {
     if (req.method === 'OPTIONS') return res.sendStatus(204)
     next()
   })
-  r.post('/orders', limit(20, 'Too many orders from this connection. Please try again later.'), (req, res) => {
-    res.status(201).json(orders.placeWebsiteOrder(req.body || {}))
+  r.post('/orders', limit(20, 'Too many orders from this connection. Please try again later.'), async (req, res) => {
+    res.status(201).json(await orders.placeWebsiteOrder(req.body || {}))
   })
   return r
 }

@@ -1,4 +1,9 @@
-import Database from 'better-sqlite3'
+/*
+ * The database: a SQLite file on this computer, or Turso (SQLite online) when the address starts with libsql://.
+ *   get / all / run   one statement
+ *   tx(fn)            everything inside is saved together, or not at all. Calls inside fn join it by themselves.
+ */
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 
@@ -87,21 +92,61 @@ CREATE VIEW IF NOT EXISTS order_view AS
   FROM orders o;
 `
 
-export function openDb(path) {
-  if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true })
-  const db = new Database(path)
-  db.pragma('journal_mode = WAL')
-  db.pragma('foreign_keys = ON')
-  // the first version of this table needed an order for every invoice
-  const old = db.pragma('table_info(invoices)')
-  if (old.length && !old.some((c) => c.name === 'client_key')) {
-    db.transaction(() => {
-      db.exec('DROP INDEX IF EXISTS invoices_active; ALTER TABLE invoices RENAME TO invoices_old')
-      db.exec(SCHEMA)
-      const cols = old.map((c) => c.name).join(', ')
-      db.exec(`INSERT INTO invoices (${cols}) SELECT ${cols} FROM invoices_old; DROP TABLE invoices_old`)
-    })()
+const isOnline = (path) => /^(libsql|https?):/.test(path)
+
+async function connect(path, authToken) {
+  // the online client has no native parts, which keeps the hosted server small
+  if (isOnline(path)) return (await import('@libsql/client/web')).createClient({ url: path, authToken })
+  const { createClient } = await import('@libsql/client')
+  if (path === ':memory:') return createClient({ url: ':memory:' })
+  mkdirSync(dirname(path), { recursive: true })
+  return createClient({ url: `file:${path.replaceAll('\\', '/')}` })
+}
+
+export async function openDb(path, authToken) {
+  const client = await connect(path, authToken)
+  const current = new AsyncLocalStorage()
+  const plain = (r) => r.rows.map((row) => Object.fromEntries(r.columns.map((c, n) => [c, row[n]])))
+
+  // one writer at a time: a second one would otherwise fail with "database is locked"
+  let last = Promise.resolve()
+  const alone = (fn) => { const p = last.then(fn); last = p.catch(() => {}); return p }
+  const read = path === ':memory:' ? alone : (fn) => fn() // in memory there is only a single connection
+  const ask = (wait, sql, args) => { const t = current.getStore(); return t ? t.execute({ sql, args }) : wait(() => client.execute({ sql, args })) }
+
+  const db = {
+    all: async (sql, ...args) => plain(await ask(read, sql, args)),
+    get: async (sql, ...args) => plain(await ask(read, sql, args))[0],
+    run: async (sql, ...args) => { const r = await ask(alone, sql, args); return { changes: r.rowsAffected, lastInsertRowid: Number(r.lastInsertRowid ?? 0) } },
+    /** Several statements without values */
+    exec: (sql) => { const t = current.getStore(); return t ? t.executeMultiple(sql) : alone(() => client.executeMultiple(sql)) },
+    tx: (fn) => (current.getStore() ? fn() : alone(async () => {
+      const t = await client.transaction('write')
+      try {
+        const result = await current.run(t, fn)
+        await t.commit()
+        return result
+      } finally { t.close() } // undoes everything that was not committed
+    })),
+    close: () => client.close(),
   }
-  db.exec(SCHEMA)
+
+  if (!isOnline(path) && path !== ':memory:') await db.exec('PRAGMA journal_mode = WAL')
+  await prepare(db)
   return db
+}
+
+/** Creates what is missing. Online, starting up costs one question when everything is there. */
+async function prepare(db) {
+  const has = await db.all("SELECT name FROM sqlite_master WHERE name IN ('quotations', 'order_view', 'invoices')")
+  const old = has.some((x) => x.name === 'invoices') ? await db.all("SELECT name FROM pragma_table_info('invoices')") : []
+  if (old.length && !old.some((c) => c.name === 'client_key')) {
+    // the first version of this table needed an order for every invoice
+    await db.tx(async () => {
+      await db.exec('DROP INDEX IF EXISTS invoices_active; ALTER TABLE invoices RENAME TO invoices_old')
+      await db.exec(SCHEMA)
+      const cols = old.map((c) => c.name).join(', ')
+      await db.exec(`INSERT INTO invoices (${cols}) SELECT ${cols} FROM invoices_old; DROP TABLE invoices_old`)
+    })
+  } else if (has.length < 3) await db.exec(SCHEMA)
 }

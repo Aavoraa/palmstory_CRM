@@ -1,0 +1,32 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { openDb } from '../src/config/db.js'
+import { orderService } from '../src/services/orders.js'
+import { quotationService } from '../src/services/quotations.js'
+
+for (const kind of ['memory', 'file']) {
+  test(`${kind}: transactions save everything or nothing, and wait for each other`, async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tps-'))
+    const db = await openDb(kind === 'memory' ? ':memory:' : join(dir, 'a.db'))
+    await assert.rejects(db.tx(async () => { await db.run("INSERT INTO settings VALUES ('a', '1')"); await db.tx(async () => { throw new Error('stop') }) }), /stop/)
+    assert.equal(await db.get("SELECT * FROM settings WHERE key = 'a'"), undefined)
+
+    const user = { id: (await db.run("INSERT INTO users (name, email, password_hash, role, created_at) VALUES ('U', 'u', 'x', 'owner', 'x')")).lastInsertRowid }
+    const orders = orderService(db), quotes = quotationService(db)
+    // the same button pressed five times at once
+    const order = { clientKey: crypto.randomUUID(), channel: 'phone', customer_name: 'A', fulfilment: 'pickup', items: [{ name: 'x', unit_price: 5, qty: 1 }] }
+    const same = await Promise.all(Array.from({ length: 5 }, () => orders.createOffline(order, user)))
+    assert.equal(new Set(same.map((o) => o.id)).size, 1)
+    const many = await Promise.all(Array.from({ length: 8 }, (_, i) => quotes.create({ clientKey: crypto.randomUUID(), to: `C${i}`, date: '2026-12-16', items: [{ name: 'x', qty: 1, unit_price: 5 }] }, user)))
+    assert.equal(new Set(many.map((q) => q.number)).size, 8)
+    // of two people saving the same quotation at once, the second is told
+    const edit = { ...many[0], to: 'New' }
+    const r = await Promise.allSettled([quotes.update(many[0].id, edit), quotes.update(many[0].id, edit)])
+    assert.deepEqual(r.map((x) => x.status).sort(), ['fulfilled', 'rejected'])
+    db.close()
+    try { rmSync(dir, { recursive: true }) } catch { /* Windows can hold on to the file until the test ends */ }
+  })
+}

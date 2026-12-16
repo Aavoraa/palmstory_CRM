@@ -17,65 +17,63 @@ const PAYMENT_SQL = {
 }
 
 export function orderService(db) {
-  const get = (sql, ...a) => db.prepare(sql).get(...a)
-  const all = (sql, ...a) => db.prepare(sql).all(...a)
-  const run = (sql, ...a) => db.prepare(sql).run(...a)
-  const tx = (fn) => db.transaction(fn).immediate()
+  const { get, all, run, tx } = db
+
 
   const event = (orderId, userId, t) =>
     run('INSERT INTO order_events (order_id, user_id, text, created_at) VALUES (?,?,?,?)', orderId, userId, t, now())
-  const need = (id) => {
-    const o = get('SELECT * FROM order_view WHERE id = ?', id)
+  const need = async (id) => {
+    const o = await get('SELECT * FROM order_view WHERE id = ?', id)
     if (!o) throw new AppError(404, 'Order not found')
     return o
   }
   const touch = (id) => run('UPDATE orders SET updated_at = ?, version = version + 1 WHERE id = ?', now(), id)
 
-  function detail(id) {
-    const o = need(id)
-    return {
-      ...o,
-      invoice: get("SELECT number FROM invoices WHERE order_id = ? AND cancelled_at = ''", id)?.number ?? null,
-      items: all('SELECT * FROM order_items WHERE order_id = ? ORDER BY id', id),
-      payments: all('SELECT p.*, u.name AS user FROM payments p LEFT JOIN users u ON u.id = p.user_id WHERE order_id = ? ORDER BY p.id', id),
-      events: all('SELECT e.*, u.name AS user FROM order_events e LEFT JOIN users u ON u.id = e.user_id WHERE order_id = ? ORDER BY e.id DESC', id),
-    }
+  async function detail(id) {
+    const [o, invoice, items, payments, events] = await Promise.all([
+      need(id),
+      get("SELECT number FROM invoices WHERE order_id = ? AND cancelled_at = ''", id),
+      all('SELECT * FROM order_items WHERE order_id = ? ORDER BY id', id),
+      all('SELECT p.*, u.name AS user FROM payments p LEFT JOIN users u ON u.id = p.user_id WHERE order_id = ? ORDER BY p.id', id),
+      all('SELECT e.*, u.name AS user FROM order_events e LEFT JOIN users u ON u.id = e.user_id WHERE order_id = ? ORDER BY e.id DESC', id),
+    ])
+    return { ...o, invoice: invoice?.number ?? null, items, payments, events }
   }
 
   /** Finds the customer by mobile number or adds them. Website orders only fill in blanks: anyone can type a phone number there. */
-  function linkCustomer(o, { overwrite }) {
+  async function linkCustomer(o, { overwrite }) {
     if (!o.phone) return null
-    const c = get('SELECT * FROM customers WHERE phone = ?', o.phone)
+    const c = await get('SELECT * FROM customers WHERE phone = ?', o.phone)
     const keys = ['email', 'address', 'apartment', 'city', 'state', 'pin']
     if (!c) {
-      return run(
+      return (await run(
         'INSERT INTO customers (name, phone, email, address, apartment, city, state, pin, created_at) VALUES (?,?,?,?,?,?,?,?,?)',
         o.customer_name, o.phone, ...keys.map((k) => o[k]), now(),
-      ).lastInsertRowid
+      )).lastInsertRowid
     }
     // an address is replaced or kept as a whole, never mixed from two places
     const takeAddress = o.address && (overwrite || !c.address)
     const next = keys.map((k) => (k === 'email' ? (overwrite && o.email) || c.email || o.email : takeAddress ? o[k] : c[k]))
-    run('UPDATE customers SET name = ?, email=?, address=?, apartment=?, city=?, state=?, pin=? WHERE id = ?', overwrite ? o.customer_name : c.name, ...next, c.id)
+    await run('UPDATE customers SET name = ?, email=?, address=?, apartment=?, city=?, state=?, pin=? WHERE id = ?', overwrite ? o.customer_name : c.name, ...next, c.id)
     return c.id
   }
 
   const FIELDS = ['channel', 'customer_id', 'customer_name', 'phone', 'email', 'fulfilment', 'address', 'apartment', 'city', 'state', 'pin',
     'address_type', 'due_date', 'gift', 'gift_note', 'staff_note', 'subtotal', 'discount', 'promo', 'shipping', 'total', 'payment_pref', 'placed_at']
 
-  function insertItems(id, items) {
+  async function insertItems(id, items) {
     for (const i of items)
-      run('INSERT INTO order_items (order_id, slug, variant_id, pack_id, name, variant, packaging, unit_price, qty) VALUES (?,?,?,?,?,?,?,?,?)',
+      await run('INSERT INTO order_items (order_id, slug, variant_id, pack_id, name, variant, packaging, unit_price, qty) VALUES (?,?,?,?,?,?,?,?,?)',
         id, i.slug, i.variant_id, i.pack_id, i.name, i.variant, i.packaging, i.unit_price, i.qty)
   }
-  function insert(o, items, clientKey, userId) {
+  async function insert(o, items, clientKey, userId) {
     const cols = [...FIELDS, 'client_key', 'created_by', 'updated_at']
-    const id = Number(run(
+    const id = (await run(
       `INSERT INTO orders (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})`,
       ...FIELDS.map((f) => o[f]), clientKey, userId, now(),
-    ).lastInsertRowid)
-    run('UPDATE orders SET number = ? WHERE id = ?', `TPS-${1000 + id}`, id)
-    insertItems(id, items)
+    )).lastInsertRowid
+    await run('UPDATE orders SET number = ? WHERE id = ?', `TPS-${1000 + id}`, id)
+    await insertItems(id, items)
     return id
   }
   const key = (v) => {
@@ -90,10 +88,11 @@ export function orderService(db) {
   }
 
   /* ───────── website ───────── */
-  function placeWebsiteOrder(b) {
+  async function placeWebsiteOrder(b) {
     const clientKey = key(b.clientKey)
     const done = (o) => ({ number: o.number, total: o.total })
-    const repeat = get('SELECT number, total FROM orders WHERE client_key = ?', clientKey)
+    const find = () => get('SELECT number, total FROM orders WHERE client_key = ?', clientKey)
+    const repeat = await find()
     if (repeat) return done(repeat) // the shopper pressed "Place order" twice, or retried
 
     if (!Array.isArray(b.items) || !b.items.length || b.items.length > 100) throw bad('Your bag is empty')
@@ -115,11 +114,13 @@ export function orderService(db) {
     if (!o.customer_name || !o.phone || !isEmail(o.email) || !o.address || !o.city || !/^\d{6}$/.test(o.pin)) throw bad('Please check your delivery details')
     if (o.payment_pref === 'cod' && o.total >= COD_LIMIT) throw bad('Cash on delivery is available for orders under ₹3,000')
 
-    return tx(() => {
-      o.customer_id = linkCustomer(o, { overwrite: false })
-      const id = insert(o, items, clientKey, null)
-      event(id, null, 'Order placed on the website')
-      return done(need(id))
+    return tx(async () => {
+      const same = await find() // the first press may still have been saving
+      if (same) return done(same)
+      o.customer_id = await linkCustomer(o, { overwrite: false })
+      const id = await insert(o, items, clientKey, null)
+      await event(id, null, 'Order placed on the website')
+      return done(await need(id))
     })
   }
 
@@ -174,24 +175,27 @@ export function orderService(db) {
     return { o, items }
   }
 
-  function createOffline(b, user) {
+  async function createOffline(b, user) {
     const clientKey = key(b.clientKey)
-    const repeat = get('SELECT id FROM orders WHERE client_key = ?', clientKey)
+    const find = () => get('SELECT id FROM orders WHERE client_key = ?', clientKey)
+    const repeat = await find()
     if (repeat) return detail(repeat.id)
     const { o, items } = parseStaffOrder(b)
-    return tx(() => {
-      o.customer_id = linkCustomer(o, { overwrite: true })
-      const id = insert(o, items, clientKey, user.id)
-      event(id, user.id, 'Order entered')
-      const lead = Number.isSafeInteger(b.lead_id) && get("SELECT id FROM leads WHERE id = ?", b.lead_id)
+    return tx(async () => {
+      const same = await find()
+      if (same) return detail(same.id)
+      o.customer_id = await linkCustomer(o, { overwrite: true })
+      const id = await insert(o, items, clientKey, user.id)
+      await event(id, user.id, 'Order entered')
+      const lead = Number.isSafeInteger(b.lead_id) && await get("SELECT id FROM leads WHERE id = ?", b.lead_id)
       if (lead) {
-        run("UPDATE leads SET status = 'won', order_id = ?, follow_up = '', updated_at = ?, version = version + 1 WHERE id = ?", id, now(), lead.id)
-        run('INSERT INTO lead_events (lead_id, user_id, text, created_at) VALUES (?,?,?,?)', lead.id, user.id, `Order TPS-${1000 + id} created`, now())
+        await run("UPDATE leads SET status = 'won', order_id = ?, follow_up = '', updated_at = ?, version = version + 1 WHERE id = ?", id, now(), lead.id)
+        await run('INSERT INTO lead_events (lead_id, user_id, text, created_at) VALUES (?,?,?,?)', lead.id, user.id, `Order TPS-${1000 + id} created`, now())
       }
-      setStatus(id, { status: b.status === 'delivered' ? 'delivered' : 'confirmed' }, user)
+      await setStatus(id, { status: b.status === 'delivered' ? 'delivered' : 'confirmed' }, user)
       if (b.paid_amount) {
         try {
-          addPayment(id, { amount: b.paid_amount, method: b.paid_method }, user)
+          await addPayment(id, { amount: b.paid_amount, method: b.paid_method }, user)
         } catch (e) {
           if (e.fields?.amount) e.fields = { paid_amount: e.fields.amount }
           throw e
@@ -201,66 +205,62 @@ export function orderService(db) {
     })
   }
 
-  function update(id, b, user) {
-    const old = need(id)
+  const update = (id, b, user) => tx(async () => {
+    const old = await need(id)
     if (['delivered', 'cancelled'].includes(old.status)) throw new AppError(409, 'This order is closed. Move it back to an open status to edit it.')
     if (b.version !== old.version) throw new AppError(409, 'Someone else changed this order while you were editing. Reload it and try again.')
     const { o, items } = parseStaffOrder(b, old)
     if (o.fulfilment === 'pickup' && old.status === 'dispatched') throw bad('This order is already dispatched, so it can’t become a pickup')
-    return tx(() => {
-      o.customer_id = linkCustomer(o, { overwrite: true })
-      run(`UPDATE orders SET ${FIELDS.map((f) => `${f} = ?`).join(', ')} WHERE id = ?`, ...FIELDS.map((f) => o[f]), id)
-      run('DELETE FROM order_items WHERE order_id = ?', id)
-      insertItems(id, items)
-      touch(id)
-      event(id, user.id, o.total === old.total ? 'Order edited' : `Order edited: total changed from ${rupees(old.total)} to ${rupees(o.total)}`)
-      return detail(id)
-    })
-  }
+    o.customer_id = await linkCustomer(o, { overwrite: true })
+    await run(`UPDATE orders SET ${FIELDS.map((f) => `${f} = ?`).join(', ')} WHERE id = ?`, ...FIELDS.map((f) => o[f]), id)
+    await run('DELETE FROM order_items WHERE order_id = ?', id)
+    await insertItems(id, items)
+    await touch(id)
+    await event(id, user.id, o.total === old.total ? 'Order edited' : `Order edited: total changed from ${rupees(old.total)} to ${rupees(o.total)}`)
+    return detail(id)
+  })
 
-  function setStatus(id, b, user) {
-    const o = need(id)
+  const setStatus = (id, b, user) => tx(async () => {
+    const o = await need(id)
     const status = oneOf(b.status, STATUSES, 'Unknown status')
     if (status === o.status) return detail(id)
     const pickup = o.fulfilment === 'pickup'
     if (pickup && status === 'dispatched') throw bad('Pickup orders are not dispatched')
     const reason = status === 'cancelled' ? text(b.reason, 300) : ''
-    return tx(() => {
-      run('UPDATE orders SET status = ?, cancel_reason = ? WHERE id = ?', status, reason, id)
-      if (status === 'dispatched') run('UPDATE orders SET courier = ?, tracking = ? WHERE id = ?', text(b.courier, 80) || o.courier, text(b.tracking, 80) || o.tracking, id)
-      touch(id)
-      const label = {
-        new: 'New', confirmed: 'Preparing', packed: pickup ? 'Ready for pickup' : 'Packed', dispatched: 'Dispatched',
-        delivered: pickup ? 'Collected' : 'Delivered', cancelled: 'Cancelled',
-      }[status]
-      event(id, user.id, `Marked as ${label}${reason ? `: ${reason}` : ''}`)
-      return detail(id)
-    })
-  }
+    await run('UPDATE orders SET status = ?, cancel_reason = ? WHERE id = ?', status, reason, id)
+    if (status === 'dispatched') await run('UPDATE orders SET courier = ?, tracking = ? WHERE id = ?', text(b.courier, 80) || o.courier, text(b.tracking, 80) || o.tracking, id)
+    await touch(id)
+    const label = {
+      new: 'New', confirmed: 'Preparing', packed: pickup ? 'Ready for pickup' : 'Packed', dispatched: 'Dispatched',
+      delivered: pickup ? 'Collected' : 'Delivered', cancelled: 'Cancelled',
+    }[status]
+    await event(id, user.id, `Marked as ${label}${reason ? `: ${reason}` : ''}`)
+    return detail(id)
+  })
 
-  function addPayment(id, b, user) {
+  async function addPayment(id, b, user) {
     const amount = int(b.amount)
     const fail = (m) => { throw bad(m, { amount: m }) }
     if (!amount) fail('Enter an amount in whole rupees')
     const method = oneOf(b.method, METHODS, 'Choose how it was paid')
-    return tx(() => {
-      const o = need(id)
+    return tx(async () => {
+      const o = await need(id)
       const balance = o.total - o.paid
       if (amount > 0 && o.status === 'cancelled') fail('This order is cancelled')
       if (amount > 0 && amount > balance) fail(balance > 0 ? `Only ${rupees(balance)} is left to pay` : 'This order is already fully paid')
       if (amount < 0 && -amount > o.paid) fail(`Only ${rupees(o.paid)} has been paid`)
-      run('INSERT INTO payments (order_id, amount, method, note, user_id, created_at) VALUES (?,?,?,?,?,?)', id, amount, method, text(b.note), user.id, now())
-      touch(id)
-      event(id, user.id, `${amount > 0 ? 'Payment received' : 'Refund recorded'}: ${rupees(Math.abs(amount))} (${METHOD_LABEL[method]})`)
+      await run('INSERT INTO payments (order_id, amount, method, note, user_id, created_at) VALUES (?,?,?,?,?,?)', id, amount, method, text(b.note), user.id, now())
+      await touch(id)
+      await event(id, user.id, `${amount > 0 ? 'Payment received' : 'Refund recorded'}: ${rupees(Math.abs(amount))} (${METHOD_LABEL[method]})`)
       return detail(id)
     })
   }
 
-  function addNote(id, b, user) {
-    need(id)
+  async function addNote(id, b, user) {
+    await need(id)
     const t = text(b.text, 1000)
     if (!t) throw bad('Write a note first')
-    event(id, user.id, `Note: ${t}`)
+    await event(id, user.id, `Note: ${t}`)
     return detail(id)
   }
 
@@ -280,19 +280,19 @@ export function orderService(db) {
     }
     return { sql: w.length ? `WHERE ${w.join(' AND ')}` : '', p }
   }
-  function list(q) {
+  async function list(q) {
     const { sql, p } = where(q)
-    const { count, sum } = get(`SELECT COUNT(*) count, COALESCE(SUM(CASE WHEN status != 'cancelled' THEN total END), 0) sum FROM order_view ${sql}`, ...p)
+    const { count, sum } = await get(`SELECT COUNT(*) count, COALESCE(SUM(CASE WHEN status != 'cancelled' THEN total END), 0) sum FROM order_view ${sql}`, ...p)
     const page = Math.max(1, parseInt(q.page, 10) || 1)
-    const rows = all(
+    const rows = await all(
       `SELECT v.*, (SELECT SUM(qty) FROM order_items i WHERE i.order_id = v.id) AS pieces FROM order_view v ${sql} ORDER BY placed_at DESC, id DESC LIMIT ? OFFSET ?`,
       ...p, PAGE, (page - 1) * PAGE,
     )
     return { rows, count, sum, page, pages: Math.max(1, Math.ceil(count / PAGE)) }
   }
-  function csv(q) {
+  async function csv(q) {
     const { sql, p } = where(q)
-    const rows = all(
+    const rows = await all(
       `SELECT v.*, (SELECT GROUP_CONCAT(qty || ' x ' || name || CASE WHEN variant != '' THEN ' (' || variant || ')' ELSE '' END, '; ') FROM order_items i WHERE i.order_id = v.id) AS items
        FROM order_view v ${sql} ORDER BY placed_at DESC, id DESC`, ...p)
     const cols = [['Order', 'number'], ['Date', 'day'], ['Source', 'source'], ['Channel', 'channel'], ['Status', 'status'], ['Customer', 'customer_name'], ['Phone', 'phone'], ['Email', 'email'],
@@ -306,51 +306,51 @@ export function orderService(db) {
     return '﻿' + [cols.map((c) => c[0]), ...rows.map((r) => cols.map((c) => r[c[1]]))].map((r) => r.map(cell).join(',')).join('\r\n')
   }
 
-  function dashboard() {
+  async function dashboard() {
     const t = today()
     const start = addDays(t, -13)
-    const sales = (from) => {
+    const sales = async (from) => {
       const r = { website: { orders: 0, sales: 0 }, offline: { orders: 0, sales: 0 } }
-      for (const x of all("SELECT source, COUNT(*) orders, SUM(total) sales FROM order_view WHERE status != 'cancelled' AND day >= ? GROUP BY source", from)) r[x.source] = { orders: x.orders, sales: x.sales }
+      for (const x of await all("SELECT source, COUNT(*) orders, SUM(total) sales FROM order_view WHERE status != 'cancelled' AND day >= ? GROUP BY source", from)) r[x.source] = { orders: x.orders, sales: x.sales }
       return r
     }
     const days = Array.from({ length: 14 }, (_, i) => ({ day: addDays(start, i), website: 0, offline: 0 }))
-    for (const x of all("SELECT day, source, SUM(total) sales FROM order_view WHERE status != 'cancelled' AND day >= ? GROUP BY day, source", start)) {
+    for (const x of await all("SELECT day, source, SUM(total) sales FROM order_view WHERE status != 'cancelled' AND day >= ? GROUP BY day, source", start)) {
       const d = days.find((y) => y.day === x.day)
       if (d) d[x.source] = x.sales
     }
     return {
-      todayDate: t, today: sales(t), month: sales(`${t.slice(0, 7)}-01`), days,
-      statuses: Object.fromEntries(all('SELECT status, COUNT(*) n FROM orders GROUP BY status').map((r) => [r.status, r.n])),
-      due: get(`SELECT COUNT(*) n, COALESCE(SUM(total - paid), 0) amount FROM order_view WHERE ${PAYMENT_SQL.due}`),
-      soon: all("SELECT id, number, customer_name, due_date, status, fulfilment FROM orders WHERE due_date != '' AND due_date <= ? AND status NOT IN ('delivered','cancelled') ORDER BY due_date LIMIT 8", addDays(t, 2)),
-      recent: all('SELECT * FROM order_view ORDER BY placed_at DESC, id DESC LIMIT 6'),
+      todayDate: t, today: await sales(t), month: await sales(`${t.slice(0, 7)}-01`), days,
+      statuses: Object.fromEntries((await all('SELECT status, COUNT(*) n FROM orders GROUP BY status')).map((r) => [r.status, r.n])),
+      due: await get(`SELECT COUNT(*) n, COALESCE(SUM(total - paid), 0) amount FROM order_view WHERE ${PAYMENT_SQL.due}`),
+      soon: await all("SELECT id, number, customer_name, due_date, status, fulfilment FROM orders WHERE due_date != '' AND due_date <= ? AND status NOT IN ('delivered','cancelled') ORDER BY due_date LIMIT 8", addDays(t, 2)),
+      recent: await all('SELECT * FROM order_view ORDER BY placed_at DESC, id DESC LIMIT 6'),
     }
   }
-  const newCount = () => get("SELECT COUNT(*) n FROM orders WHERE status = 'new'").n
+  const newCount = async () => (await get("SELECT COUNT(*) n FROM orders WHERE status = 'new'")).n
 
   /* ───────── customers ───────── */
   const CUSTOMER_STATS = `SELECT c.*, COUNT(o.id) orders, COALESCE(SUM(o.total), 0) spent, MAX(o.placed_at) last_order
     FROM customers c LEFT JOIN orders o ON o.customer_id = c.id AND o.status != 'cancelled'`
-  function customers(q) {
+  async function customers(q) {
     const s = likeText(q.q)
     const w = s ? "WHERE c.name LIKE ? ESCAPE '\\' OR c.phone LIKE ? ESCAPE '\\' OR c.city LIKE ? ESCAPE '\\'" : ''
     const p = s ? Array(3).fill(`%${s}%`) : []
-    const count = get(`SELECT COUNT(*) n FROM customers c ${w}`, ...p).n
+    const count = (await get(`SELECT COUNT(*) n FROM customers c ${w}`, ...p)).n
     const page = Math.max(1, parseInt(q.page, 10) || 1)
     return {
-      rows: all(`${CUSTOMER_STATS} ${w} GROUP BY c.id ORDER BY last_order DESC, c.id DESC LIMIT ? OFFSET ?`, ...p, PAGE, (page - 1) * PAGE),
+      rows: await all(`${CUSTOMER_STATS} ${w} GROUP BY c.id ORDER BY last_order DESC, c.id DESC LIMIT ? OFFSET ?`, ...p, PAGE, (page - 1) * PAGE),
       count, page, pages: Math.max(1, Math.ceil(count / PAGE)),
     }
   }
-  function customer(id) {
-    const c = get(`${CUSTOMER_STATS} WHERE c.id = ? GROUP BY c.id`, id)
+  async function customer(id) {
+    const c = await get(`${CUSTOMER_STATS} WHERE c.id = ? GROUP BY c.id`, id)
     if (!c) throw new AppError(404, 'Customer not found')
-    return { ...c, history: all('SELECT * FROM order_view WHERE customer_id = ? ORDER BY placed_at DESC', id) }
+    return { ...c, history: await all('SELECT * FROM order_view WHERE customer_id = ? ORDER BY placed_at DESC', id) }
   }
-  function saveCustomerNotes(id, b) {
-    customer(id)
-    run('UPDATE customers SET notes = ? WHERE id = ?', text(b.notes, 2000), id)
+  async function saveCustomerNotes(id, b) {
+    await customer(id)
+    await run('UPDATE customers SET notes = ? WHERE id = ?', text(b.notes, 2000), id)
     return customer(id)
   }
 

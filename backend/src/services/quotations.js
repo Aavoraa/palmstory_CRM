@@ -23,8 +23,7 @@ export function quoteTotals(items, rate) {
 }
 
 export function quotationService(db) {
-  const get = (sql, ...a) => db.prepare(sql).get(...a)
-  const run = (sql, ...a) => db.prepare(sql).run(...a)
+  const { get, all, run, tx } = db
 
   function parse(b) {
     const fields = {}
@@ -52,48 +51,48 @@ export function quotationService(db) {
     return { ...q, ...quoteTotals(q.items, q.gst_rate) }
   }
 
-  function detail(id) {
-    const r = get('SELECT q.*, u.name AS user FROM quotations q LEFT JOIN users u ON u.id = q.created_by WHERE q.id = ?', id)
+  async function detail(id) {
+    const r = await get('SELECT q.*, u.name AS user FROM quotations q LEFT JOIN users u ON u.id = q.created_by WHERE q.id = ?', id)
     if (!r) throw new AppError(404, 'Quotation not found')
-    const invoice = get("SELECT id, number FROM invoices WHERE cancelled_at = '' AND json_extract(data, '$.quotation.id') = ?", id) || null
+    const invoice = await get("SELECT id, number FROM invoices WHERE cancelled_at = '' AND json_extract(data, '$.quotation.id') = ?", id) || null
     const { term_list, extra_terms = [], ...data } = JSON.parse(r.data)
     return { ...data, invoice, terms: term_list || [...DEFAULTS.terms, ...extra_terms], standard_terms: DEFAULTS.terms, id: r.id, number: r.number, version: r.version, created_at: r.created_at, updated_at: r.updated_at, user: r.user }
   }
 
-  function create(b, user) {
+  async function create(b, user) {
     const clientKey = text(b.clientKey, 64)
     if (clientKey.length < 16) throw bad('Missing quotation key')
-    return db.transaction(() => {
-      const repeat = get('SELECT id FROM quotations WHERE client_key = ?', clientKey) // pressed twice, or retried
+    return tx(async () => {
+      const repeat = await get('SELECT id FROM quotations WHERE client_key = ?', clientKey) // pressed twice, or retried
       if (repeat) return detail(repeat.id)
-      const id = Number(run('INSERT INTO quotations (client_key, data, created_by, created_at, updated_at) VALUES (?,?,?,?,?)', clientKey, JSON.stringify(parse(b)), user.id, now(), now()).lastInsertRowid)
-      run('UPDATE quotations SET number = ? WHERE id = ?', `QT-${1000 + id}`, id)
+      const { lastInsertRowid: id } = await run('INSERT INTO quotations (client_key, data, created_by, created_at, updated_at) VALUES (?,?,?,?,?)', clientKey, JSON.stringify(parse(b)), user.id, now(), now())
+      await run('UPDATE quotations SET number = ? WHERE id = ?', `QT-${1000 + id}`, id)
       return detail(id)
-    }).immediate()
+    })
   }
 
-  function update(id, b) {
-    const old = detail(id)
+  const update = (id, b) => tx(async () => {
+    const old = await detail(id)
     if (b.version !== old.version) throw new AppError(409, 'Someone else changed this quotation while you were editing. Reload it and try again.')
-    run('UPDATE quotations SET data = ?, updated_at = ?, version = version + 1 WHERE id = ?', JSON.stringify(parse(b)), now(), id)
+    await run('UPDATE quotations SET data = ?, updated_at = ?, version = version + 1 WHERE id = ?', JSON.stringify(parse(b)), now(), id)
     return detail(id)
-  }
+  })
 
-  function remove(id) {
-    detail(id)
-    run('DELETE FROM quotations WHERE id = ?', id)
+  async function remove(id) {
+    await detail(id)
+    await run('DELETE FROM quotations WHERE id = ?', id)
     return { ok: true }
   }
 
-  function list(q) {
+  async function list(q) {
     const s = `%${text(q.q, 80).replace(/[\\%_]/g, '\\$&')}%`
     const from = `(SELECT id, number, json_extract(data, '$.to') AS name, json_extract(data, '$.company') AS company, json_extract(data, '$.phone') AS phone,
       json_extract(data, '$.date') AS date, json_extract(data, '$.total') AS total,
       (SELECT i.number FROM invoices i WHERE i.cancelled_at = '' AND json_extract(i.data, '$.quotation.id') = quotations.id) AS invoice FROM quotations)`
     const where = ['number', 'name', 'company', 'phone'].map((c) => `${c} LIKE ? ESCAPE '\\'`).join(' OR ')
-    const count = get(`SELECT COUNT(*) n FROM ${from} WHERE ${where}`, s, s, s, s).n
+    const count = (await get(`SELECT COUNT(*) n FROM ${from} WHERE ${where}`, s, s, s, s)).n
     const page = Math.max(1, parseInt(q.page, 10) || 1)
-    const rows = db.prepare(`SELECT * FROM ${from} WHERE ${where} ORDER BY id DESC LIMIT ? OFFSET ?`).all(s, s, s, s, PAGE, (page - 1) * PAGE)
+    const rows = await all(`SELECT * FROM ${from} WHERE ${where} ORDER BY id DESC LIMIT ? OFFSET ?`, s, s, s, s, PAGE, (page - 1) * PAGE)
     return { rows, count, page, pages: Math.max(1, Math.ceil(count / PAGE)) }
   }
 

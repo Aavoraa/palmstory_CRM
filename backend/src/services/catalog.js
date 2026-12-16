@@ -4,12 +4,12 @@
  * crm-products.json holds products sold only through the CRM, not on the website; and website products
  * to hide from the CRM's product lists (website orders for them still work); sync-catalog leaves it alone.
  */
-import { readFileSync } from 'node:fs'
+// imported, not read from disk, so that hosts which bundle the server include them
+import website from '../../catalog.json' with { type: 'json' }
+import own from '../../crm-products.json' with { type: 'json' }
 
-const read = (file) => JSON.parse(readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8'))
-const { freeShippingThreshold, shippingFee, promoCodes, ...catalog } = read('catalog.json')
+const { freeShippingThreshold, shippingFee, promoCodes, ...catalog } = website
 // once the website sells a product of the same name (slug), the website's version is used
-const own = read('crm-products.json')
 for (const p of catalog.products) if (own.hidden.includes(p.slug)) p.hidden = true
 catalog.products.push(...own.products.filter((p) => !catalog.products.some((x) => x.slug === p.slug)))
 
