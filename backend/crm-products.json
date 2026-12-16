@@ -1,0 +1,53 @@
+{
+  "hidden": [
+    "karupatti-mysore-pak",
+    "karupatti-halwa",
+    "athi-palam-karupatti-halwa",
+    "nattu-sarkarai-laddu",
+    "karupatti-then-kuzhal",
+    "palm-jaggery-peda",
+    "palm-badam-katli",
+    "ellu-karupatti-urundai",
+    "karupatti-plum-cake",
+    "banana-walnut-karupatti-cake",
+    "date-karupatti-tea-cake",
+    "ragi-karupatti-brownie",
+    "kai-murukku",
+    "ribbon-pakoda",
+    "thattai",
+    "madras-mixture",
+    "signature-hamper",
+    "heritage-sweet-tin",
+    "festive-celebration-box",
+    "petite-gift-tin"
+  ],
+  "products": [
+    {
+      "slug": "palm-jaggery-plum-cake-eggless",
+      "name": "Palm Jaggery Plum Cake - Eggless",
+      "category": "cakes",
+      "variants": [
+        { "id": "250g", "label": "250 g", "price": 399 },
+        { "id": "400g", "label": "400 g", "price": 550 },
+        { "id": "500g", "label": "500 g", "price": 799 },
+        { "id": "1kg", "label": "1 kg", "price": 1499 }
+      ]
+    },
+    {
+      "slug": "palm-jaggery-plum-cake-egg",
+      "name": "Palm Jaggery Plum Cake - Egg",
+      "category": "cakes",
+      "variants": [
+        { "id": "250g", "label": "250 g", "price": 299 },
+        { "id": "400g", "label": "400 g", "price": 499 },
+        { "id": "500g", "label": "500 g", "price": 599 }
+      ]
+    },
+    {
+      "slug": "assorted-cakes-6-flavours",
+      "name": "Assorted Cakes (6 flavours)",
+      "category": "cakes",
+      "variants": [{ "id": "600g", "label": "600 g", "price": 999 }]
+    }
+  ]
+}
