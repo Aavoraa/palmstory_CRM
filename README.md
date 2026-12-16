@@ -35,6 +35,8 @@ npm run sync-catalog
 
 Restart the CRM, then commit `catalog.json`. This expects the website project in a folder next to this one; otherwise set `WEBSITE_PATH`.
 
+Products sold only through the CRM, not on the website, go in `backend/crm-products.json`. Website products listed there under `hidden` are left out of the CRM's product lists, but website orders for them still work. Syncing leaves that file alone.
+
 ## Leads from Google Sheets
 
 **Switched off.** The menu item, pages, Settings section and automatic reading are disconnected; the code and saved leads are kept.

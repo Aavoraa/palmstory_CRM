@@ -1,10 +1,17 @@
 /*
  * Products, prices, shipping and promo codes. catalog.json is a copy of the website's own:
  * after changing a price on the website, run `npm run sync-catalog` and restart.
+ * crm-products.json holds products sold only through the CRM, not on the website; and website products
+ * to hide from the CRM's product lists (website orders for them still work); sync-catalog leaves it alone.
  */
 import { readFileSync } from 'node:fs'
 
-const { freeShippingThreshold, shippingFee, promoCodes, ...catalog } = JSON.parse(readFileSync(new URL('../../catalog.json', import.meta.url), 'utf8'))
+const read = (file) => JSON.parse(readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8'))
+const { freeShippingThreshold, shippingFee, promoCodes, ...catalog } = read('catalog.json')
+// once the website sells a product of the same name (slug), the website's version is used
+const own = read('crm-products.json')
+for (const p of catalog.products) if (own.hidden.includes(p.slug)) p.hidden = true
+catalog.products.push(...own.products.filter((p) => !catalog.products.some((x) => x.slug === p.slug)))
 
 export { catalog }
 export const COD_LIMIT = 3000

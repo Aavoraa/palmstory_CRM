@@ -111,9 +111,9 @@ function Form({ catalog, q }) {
           <div className="flex flex-wrap items-end gap-3">
             <Field as="select" label="Add a product" className="min-w-0 flex-1 basis-56" value="" onChange={(e) => addProduct(e.target.value)} error={err?.fields?.items}>
               <option value="" disabled>Choose a product</option>
-              {catalog.categories.map((c) => (
+              {catalog.categories.filter((c) => catalog.products.some((p) => p.category === c.slug && !p.hidden)).map((c) => (
                 <optgroup key={c.slug} label={c.name}>
-                  {catalog.products.filter((p) => p.category === c.slug).flatMap((p) => p.variants.map((v) => <option key={`${p.slug}|${v.id}`} value={`${p.slug}|${v.id}`}>{p.name}, {v.label} – {money(v.price)}</option>))}
+                  {catalog.products.filter((p) => p.category === c.slug && !p.hidden).flatMap((p) => p.variants.map((v) => <option key={`${p.slug}|${v.id}`} value={`${p.slug}|${v.id}`}>{p.name}, {v.label} – {money(v.price)}</option>))}
                 </optgroup>
               ))}
             </Field>

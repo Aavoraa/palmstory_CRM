@@ -2,6 +2,7 @@ import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { openDb } from '../src/config/db.js'
 import { createApp } from '../src/app.js'
+import { catalog, resolveLine } from '../src/services/catalog.js'
 
 let server, base, cookie, staffCookie
 const PW = 'test-only-password'
@@ -114,6 +115,11 @@ test('editing a website order keeps its source and date', async () => {
   const full = (await call('GET', `/crm/orders/${o.id}`)).data
   const e = (await call('PUT', `/crm/orders/${o.id}`, { ...full, staff_note: 'Call first' })).data
   assert.deepEqual([e.source, e.placed_at, e.total, e.items.length], ['website', full.placed_at, full.total, full.items.length])
+})
+test('a cake hidden in the CRM can still be ordered on the website', () => {
+  assert.equal(catalog.products.find((p) => p.slug === 'karupatti-plum-cake').hidden, true)
+  assert.equal(resolveLine({ slug: 'karupatti-plum-cake', variantId: '500g' }).unit_price, 650)
+  assert.equal(resolveLine({ slug: 'palm-jaggery-plum-cake-egg', variantId: '250g' }).unit_price, 299)
 })
 test('lists, csv and dashboard agree', async () => {
   const a = (await call('GET', '/crm/orders')).data
