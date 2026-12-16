@@ -94,5 +94,6 @@ export function crmRoutes({ db, setupCode, production, limit, sheetFetch }) {
   r.get('/users', async (_req, res) => res.json(await auth.listUsers()))
   r.post('/users', async (req, res) => { await auth.createUser(req.body); res.status(201).json(await auth.listUsers()) })
   r.put('/users/:id', async (req, res) => { await auth.updateUser(id(req), req.body, req.user); res.json(await auth.listUsers()) })
+  r.delete('/users/:id', async (req, res) => { await auth.deleteUser(id(req), req.user); res.json(await auth.listUsers()) })
   return r
 }
