@@ -7,29 +7,27 @@ const TODO = `(l.status = 'new' OR (${OPEN} AND l.follow_up != '' AND l.follow_u
 const PAGE = 25
 
 export function leadService(db) {
-  const get = (sql, ...a) => db.prepare(sql).get(...a)
-  const all = (sql, ...a) => db.prepare(sql).all(...a)
-  const run = (sql, ...a) => db.prepare(sql).run(...a)
+  const { get, all, run, tx } = db
 
   const event = (id, userId, t) => run('INSERT INTO lead_events (lead_id, user_id, text, created_at) VALUES (?,?,?,?)', id, userId, t, now())
 
   /** Adds leads not seen before; returns how many */
-  const importAll = db.transaction((list, sheetId) => {
+  const importAll = (list, sheetId) => tx(async () => {
     let added = 0
     for (const l of list) {
-      const r = run(
+      const r = await run(
         `INSERT OR IGNORE INTO leads (external_id, sheet_id, platform, name, phone, phone_text, email, city, campaign, ad, form, answers, created_at)
          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
         l.external_id, sheetId, l.platform, l.name, l.phone, l.phone_text, l.email, l.city, l.campaign, l.ad, l.form, JSON.stringify(l.answers), l.created_at,
       )
       if (!r.changes) continue
       added++
-      event(r.lastInsertRowid, null, `Lead received from ${l.platform}`)
+      await event(r.lastInsertRowid, null, `Lead received from ${l.platform}`)
     }
     return added
   })
 
-  function list(q) {
+  async function list(q) {
     const w = [], p = []
     if (q.view === 'todo') { w.push(TODO); p.push(today()) }
     else if (Object.hasOwn(LEAD_STATUS, q.view ?? '')) { w.push('l.status = ?'); p.push(q.view) }
@@ -40,32 +38,32 @@ export function leadService(db) {
       p.push(...Array(6).fill(`%${s}%`))
     }
     const where = w.length ? `WHERE ${w.join(' AND ')}` : ''
-    const count = get(`SELECT COUNT(*) n FROM leads l ${where}`, ...p).n
+    const count = (await get(`SELECT COUNT(*) n FROM leads l ${where}`, ...p)).n
     const page = Math.max(1, parseInt(q.page, 10) || 1)
     return {
-      rows: all(
+      rows: await all(
         `SELECT l.*, u.name AS person FROM leads l LEFT JOIN users u ON u.id = l.assigned_to ${where}
          ORDER BY ${q.view === 'todo' ? "CASE WHEN l.follow_up = '' THEN 1 ELSE 0 END, l.follow_up," : ''} l.created_at DESC, l.id DESC LIMIT ? OFFSET ?`,
         ...p, PAGE, (page - 1) * PAGE),
-      count, page, pages: Math.max(1, Math.ceil(count / PAGE)), total: get('SELECT COUNT(*) n FROM leads').n, today: today(),
+      count, page, pages: Math.max(1, Math.ceil(count / PAGE)), total: (await get('SELECT COUNT(*) n FROM leads')).n, today: today(),
     }
   }
 
-  function detail(id) {
-    const l = get('SELECT l.*, u.name AS person, o.number AS order_number FROM leads l LEFT JOIN users u ON u.id = l.assigned_to LEFT JOIN orders o ON o.id = l.order_id WHERE l.id = ?', id)
+  async function detail(id) {
+    const l = await get('SELECT l.*, u.name AS person, o.number AS order_number FROM leads l LEFT JOIN users u ON u.id = l.assigned_to LEFT JOIN orders o ON o.id = l.order_id WHERE l.id = ?', id)
     if (!l) throw new AppError(404, 'Lead not found')
     return {
       ...l, answers: JSON.parse(l.answers), today: today(),
-      events: all('SELECT e.*, u.name AS user FROM lead_events e LEFT JOIN users u ON u.id = e.user_id WHERE lead_id = ? ORDER BY e.id DESC', id),
-      customer: l.phone ? get('SELECT id, name FROM customers WHERE phone = ?', l.phone) || null : null,
-      others: l.phone ? all('SELECT id, created_at, status FROM leads WHERE phone = ? AND id != ? ORDER BY created_at DESC', l.phone, id) : [],
-      people: all('SELECT id, name FROM users WHERE active = 1 ORDER BY name'),
+      events: await all('SELECT e.*, u.name AS user FROM lead_events e LEFT JOIN users u ON u.id = e.user_id WHERE lead_id = ? ORDER BY e.id DESC', id),
+      customer: l.phone ? await get('SELECT id, name FROM customers WHERE phone = ?', l.phone) || null : null,
+      others: l.phone ? await all('SELECT id, created_at, status FROM leads WHERE phone = ? AND id != ? ORDER BY created_at DESC', l.phone, id) : [],
+      people: await all('SELECT id, name FROM users WHERE active = 1 ORDER BY name'),
     }
   }
 
   /** Records one follow-up: any of status, next date, person and a note */
-  function update(id, b, user) {
-    const l = detail(id)
+  const update = (id, b, user) => tx(async () => {
+    const l = await detail(id)
     if (b.version !== l.version) throw new AppError(409, 'Someone else updated this lead while you were here. Reload the page and try again.')
     const status = oneOf(b.status, Object.keys(LEAD_STATUS), 'Unknown status')
     const open = !['won', 'lost'].includes(status)
@@ -83,15 +81,13 @@ export function leadService(db) {
     if (follow !== l.follow_up && open) changes.push(follow ? `Next follow-up on ${follow.split('-').reverse().join('/')}` : 'Follow-up date removed')
     if (!changes.length && !note) throw bad('Change something or write a note first')
 
-    db.transaction(() => {
-      run('UPDATE leads SET status = ?, follow_up = ?, assigned_to = ?, note = ?, updated_at = ?, version = version + 1 WHERE id = ?', status, follow, assigned, note || l.note, now(), id)
-      if (changes.length) event(id, user.id, changes.join('. '))
-      if (note) event(id, user.id, `Note: ${note}`)
-    }).immediate()
+    await run('UPDATE leads SET status = ?, follow_up = ?, assigned_to = ?, note = ?, updated_at = ?, version = version + 1 WHERE id = ?', status, follow, assigned, note || l.note, now(), id)
+    if (changes.length) await event(id, user.id, changes.join('. '))
+    if (note) await event(id, user.id, `Note: ${note}`)
     return detail(id)
-  }
+  })
 
-  const todoCount = () => get(`SELECT COUNT(*) n FROM leads l WHERE ${TODO}`, today()).n
+  const todoCount = async () => (await get(`SELECT COUNT(*) n FROM leads l WHERE ${TODO}`, today())).n
 
   return { importAll, list, detail, update, todoCount }
 }

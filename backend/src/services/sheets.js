@@ -93,8 +93,8 @@ export function parseRows(rows) {
 }
 
 export function sheetService(db, leads, { fetch = globalThis.fetch } = {}) {
-  const getSetting = (k) => { const r = db.prepare('SELECT value FROM settings WHERE key = ?').get(k); return r ? JSON.parse(r.value) : null }
-  const setSetting = (k, v) => db.prepare('INSERT INTO settings VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(k, JSON.stringify(v))
+  const getSetting = async (k) => { const r = await db.get('SELECT value FROM settings WHERE key = ?', k); return r ? JSON.parse(r.value) : null }
+  const setSetting = (k, v) => db.run('INSERT INTO settings VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', k, JSON.stringify(v))
 
   async function download(url) {
     let res, body
@@ -142,9 +142,9 @@ export function sheetService(db, leads, { fetch = globalThis.fetch } = {}) {
     return { tabs, rows, error }
   }
 
-  function status() {
-    const s = getSetting('sheet')
-    return { sheet: s && { url: s.url }, ...(s ? getSetting('sheet_sync') || {} : {}) }
+  async function status() {
+    const s = await getSetting('sheet')
+    return { sheet: s && { url: s.url }, ...(s ? (await getSetting('sheet_sync')) || {} : {}) }
   }
   /** Without `tabs`, a sheet with several lists answers with the choice and imports nothing yet */
   async function connect(b) {
@@ -156,17 +156,17 @@ export function sheetService(db, leads, { fetch = globalThis.fetch } = {}) {
     if (!picked && all.tabs.length > 1) return { choose: all.tabs.map(({ gid, name, leads: n }) => ({ gid, name, leads: n })) }
     const skip = picked ? all.tabs.map((t) => t.gid).filter((gid) => !picked.includes(gid)) : []
     if (skip.length === all.tabs.length) throw bad('Choose at least one sub-sheet')
-    setSetting('sheet', { id: link.id, url: link.url, skip })
-    setSetting('sheet_sync', { tabs: all.tabs.map((t) => ({ ...t, on: !skip.includes(t.gid) })) })
+    await setSetting('sheet', { id: link.id, url: link.url, skip })
+    await setSetting('sheet_sync', { tabs: all.tabs.map((t) => ({ ...t, on: !skip.includes(t.gid) })) })
     return sync()
   }
-  function disconnect() {
-    db.prepare("DELETE FROM settings WHERE key IN ('sheet', 'sheet_sync')").run()
+  async function disconnect() {
+    await db.run("DELETE FROM settings WHERE key IN ('sheet', 'sheet_sync')")
     return status()
   }
 
   async function run() {
-    const s = getSetting('sheet')
+    const s = await getSetting('sheet')
     if (!s) return status()
     // connected before sub-sheets could be chosen: keep to the one already used until the owner picks more
     if (!s.skip) {
@@ -175,25 +175,26 @@ export function sheetService(db, leads, { fetch = globalThis.fetch } = {}) {
         const listed = parseTabs((await download(link.list)).body)
         if (!listed.length) return status()
         const current = link.gid ?? listed[0].gid
-        if (getSetting('sheet')?.url !== s.url || getSetting('sheet').skip) return status()
+        const saved = await getSetting('sheet')
+        if (saved?.url !== s.url || saved.skip) return status()
         s.skip = listed.map((t) => t.gid).filter((gid) => gid !== current)
-        setSetting('sheet', s)
+        await setSetting('sheet', s)
       } catch (e) {
         if (!(e instanceof AppError)) throw e
         return status()
       }
     }
-    const before = getSetting('sheet_sync') || {}
-    const unchanged = () => JSON.stringify(getSetting('sheet')) === JSON.stringify(s) // someone may change the sheet meanwhile
+    const before = (await getSetting('sheet_sync')) || {}
+    const unchanged = async () => JSON.stringify(await getSetting('sheet')) === JSON.stringify(s) // someone may change the sheet meanwhile
     try {
       const { tabs, rows, error } = await readAll(readLink(s.url), s.skip, before.tabs)
-      if (unchanged()) {
-        const added = leads.importAll(rows, s.id)
-        setSetting('sheet_sync', { tabs, lastAdded: added, lastSync: error ? before.lastSync : now(), error: error || (tabs.length ? null : 'No sub-sheet has a phone or email column in its first row') })
+      if (await unchanged()) {
+        const added = await leads.importAll(rows, s.id)
+        await setSetting('sheet_sync', { tabs, lastAdded: added, lastSync: error ? before.lastSync : now(), error: error || (tabs.length ? null : 'No sub-sheet has a phone or email column in its first row') })
       }
     } catch (e) {
       if (!(e instanceof AppError)) console.error(e)
-      if (unchanged()) setSetting('sheet_sync', { ...before, error: e instanceof AppError ? e.message : 'Something went wrong while reading the sheet' })
+      if (await unchanged()) await setSetting('sheet_sync', { ...before, error: e instanceof AppError ? e.message : 'Something went wrong while reading the sheet' })
     }
     return status()
   }

@@ -75,9 +75,23 @@ Any host that runs Node.js **with a persistent disk** works.
    - `TRUST_PROXY=1` on most hosts
 4. Build the website with `VITE_API_URL` set to this server's address. Without it, live checkout cannot place orders.
 
+### Vercel
+
+`vercel.json` sets up two services on one domain: `backend` for `/api/…` and `app` for everything else. The browser calls `/api` on the same address, so no service bindings are needed. Vercel doesn't keep files, so the data lives in [Turso](https://vercel.com/marketplace/tursocloud) (SQLite online).
+
+1. Import this repository in Vercel. The first deployment fails on purpose until a database is connected.
+2. Add **Turso Cloud** from the project's Storage tab, in **Mumbai**, the same region as the server (`bom1`). Far apart, saving becomes slow. This adds `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`.
+3. Add these settings (Environment Variables):
+   - `SETUP_CODE`: a long random code for creating the owner login
+   - `FRONTEND_URL`: the website's address, e.g. `https://thepalmstory.in`
+4. Deploy again, open the address and create the owner login with the setup code. The tables are created by themselves.
+5. Build the website with `VITE_API_URL` set to the CRM's address.
+
+The limit on wrong passwords is counted separately in each running copy of the server, so use long passwords.
+
 ## Backups and tests
 
-`npm run backup` saves a copy of the database into `backend/backups`. Run it daily and keep copies somewhere else.
+`npm run backup` saves a copy of the database into `backend/backups`. With `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` in `backend/.env` it saves the online one; remove them afterwards, or the CRM on this computer uses the online database too. Run it daily and keep copies somewhere else.
 `npm test` runs the server tests.
 
 ## Not included yet

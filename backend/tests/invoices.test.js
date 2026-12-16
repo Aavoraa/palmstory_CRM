@@ -1,6 +1,6 @@
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import Database from 'better-sqlite3'
+import Database from 'libsql'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -22,7 +22,7 @@ const details = { name: 'The Palm Story', address: '2 Main Rd, Chennai', state: 
 const GSTIN = '33ABCDE1234F1Z5'
 
 before(async () => {
-  const app = createApp({ db: openDb(':memory:'), setupCode: 'abc123', limits: false })
+  const app = createApp({ db: await openDb(':memory:'), setupCode: 'abc123', limits: false })
   await new Promise((r) => { server = app.listen(0, r) })
   base = `http://localhost:${server.address().port}/api/crm`
   cookie = (await call('POST', '/setup', { name: 'Owner', email: 'owner@example.com', password: PW, code: 'abc123' })).cookie
@@ -195,7 +195,7 @@ test('an invoice number can be typed in, and the next one carries on from it', a
   assert.equal((await call('POST', path, { total: o.total, number: 'WEB/1' })).data.invoice.number, 'WEB/1')
   assert.equal(await next(), 'WEB/2')
 })
-test('an older database keeps its invoices', () => {
+test('an older database keeps its invoices', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'tps-'))
   const file = join(dir, 'old.db')
   const old = new Database(file)
@@ -207,12 +207,12 @@ test('an older database keeps its invoices', () => {
     INSERT INTO invoices VALUES (7, 'INV/2627/0001', '2627', 1, 1, '{}', NULL, 'x', NULL, '')`)
   old.close()
   for (let i = 0; i < 2; i++) {
-    const db = openDb(file)
-    assert.deepEqual(db.prepare('SELECT id, number, order_id FROM invoices').all(), [{ id: 7, number: 'INV/2627/0001', order_id: 1 }])
-    db.prepare("INSERT INTO invoices (number, fy, serial, data, created_at) VALUES (?, '2627', ?, '{}', 'x')").run(`n${i}`, 10 + i)
-    db.prepare('DELETE FROM invoices WHERE id != 7').run()
-    assert.ok(db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'invoices_active'").get())
+    const db = await openDb(file)
+    assert.deepEqual(await db.all('SELECT id, number, order_id FROM invoices'), [{ id: 7, number: 'INV/2627/0001', order_id: 1 }])
+    await db.run("INSERT INTO invoices (number, fy, serial, data, created_at) VALUES (?, '2627', ?, '{}', 'x')", `n${i}`, 10 + i)
+    await db.run('DELETE FROM invoices WHERE id != 7')
+    assert.ok(await db.get("SELECT 1 FROM sqlite_master WHERE name = 'invoices_active'"))
     db.close()
   }
-  rmSync(dir, { recursive: true })
+  try { rmSync(dir, { recursive: true }) } catch { /* Windows can hold on to the file until the test ends */ }
 })
