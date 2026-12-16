@@ -4,6 +4,7 @@ import { AppError, bad, text, isEmail, oneOf, now } from './validate.js'
 
 const scrypt = promisify(scryptCb)
 const DAYS = 14
+const DELETED = -1 // in "active": the row stays only so that past orders and invoices still show the name
 const sha = (s) => createHash('sha256').update(s).digest('hex')
 const same = (a, b) => timingSafeEqual(Buffer.from(sha(a)), Buffer.from(sha(b)))
 
@@ -58,16 +59,26 @@ export function authService(db, setupCode) {
     },
     userFor: async (token) => token && get('SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ? AND u.active = 1', sha(token), now()),
     logout: async (token) => token && run('DELETE FROM sessions WHERE token_hash = ?', sha(token)),
-    listUsers: async () => (await all('SELECT * FROM users ORDER BY active DESC, name')).map(publicUser),
+    listUsers: async () => (await all('SELECT * FROM users WHERE active != ? ORDER BY active DESC, name', DELETED)).map(publicUser),
     createUser: async (b) => { await addUser(b, oneOf(b.role, ['owner', 'staff'], 'Choose a role')) },
     async updateUser(id, b, me) {
-      const u = await get('SELECT * FROM users WHERE id = ?', id)
+      const u = await get('SELECT * FROM users WHERE id = ? AND active != ?', id, DELETED)
       if (!u) throw new AppError(404, 'Person not found')
       if (u.id === me.id) throw bad('You can’t change your own access')
       if (b.password !== undefined) await run('UPDATE users SET password_hash = ? WHERE id = ?', await hash(checkPassword(b.password)), id)
       if (typeof b.active === 'boolean') await run('UPDATE users SET active = ? WHERE id = ?', b.active ? 1 : 0, id)
       await run('DELETE FROM sessions WHERE user_id = ?', id)
     },
+    deleteUser: (id, me) => tx(async () => {
+      const u = await get('SELECT id FROM users WHERE id = ? AND active != ?', id, DELETED)
+      if (!u) throw new AppError(404, 'This person was already deleted')
+      if (u.id === me.id) throw bad('You can’t delete your own login')
+      // two owners deleting each other at once must not leave nobody
+      if (!(await get("SELECT id FROM users WHERE id = ? AND active = 1 AND role = 'owner'", me.id))) throw new AppError(403, 'Only the owner can manage the team')
+      // the email becomes free to use again
+      await run("UPDATE users SET active = ?, email = ?, password_hash = '' WHERE id = ?", DELETED, `deleted-${id}`, id)
+      await run('DELETE FROM sessions WHERE user_id = ?', id)
+    }),
     async changePassword(b, me) {
       if (!(await verify(String(b.current ?? '').slice(0, 200), me.password_hash))) throw bad('Current password is incorrect', { current: 'Current password is incorrect' })
       await run('UPDATE users SET password_hash = ? WHERE id = ?', await hash(checkPassword(b.password)), me.id)

@@ -63,6 +63,7 @@ function Team({ me }) {
   const state = useLoad('/users')
   const [dialog, setDialog] = useState(null) // 'add' or a person whose password is being reset
   const [error, setError] = useState('')
+  const [gone, setGone] = useState(null) // the person about to be deleted
   const setActive = async (u, active) => {
     try { state.setData(await api('PUT', `/users/${u.id}`, { active })); setError(''); toast(active ? `${u.name} can sign in again` : `${u.name} can no longer sign in`) } catch (x) { setError(x.message) }
   }
@@ -77,9 +78,10 @@ function Team({ me }) {
               <li key={u.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
                 <div className={u.active ? '' : 'text-muted'}><b>{u.name}</b> <span className="text-sm text-muted">{u.role === 'owner' ? 'Owner' : 'Staff'}{!u.active && ', access off'}</span><p className="text-sm text-muted">{u.email}</p></div>
                 {u.id !== me.id && (
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
                     {u.active && <button className="btn" onClick={() => setDialog(u)}>Set new password</button>}
                     <button className="btn" onClick={() => setActive(u, !u.active)}>{u.active ? 'Turn off access' : 'Turn on access'}</button>
+                    <button className="btn text-bad" onClick={() => setGone(u)}>Delete</button>
                   </div>
                 )}
               </li>
@@ -89,6 +91,7 @@ function Team({ me }) {
       </Loaded>
       {dialog === 'add' && <AddPerson onClose={() => setDialog(null)} onDone={(l) => { state.setData(l); setDialog(null); toast('Login created') }} />}
       {dialog && dialog !== 'add' && <ResetPassword user={dialog} onClose={() => setDialog(null)} onDone={() => { setDialog(null); toast(`New password set for ${dialog.name}`) }} />}
+      {gone && <DeletePerson user={gone} onClose={() => setGone(null)} onDone={(l) => { state.setData(l); setGone(null); setError(''); toast(`${gone.name} deleted`) }} />}
     </section>
   )
 }
@@ -104,6 +107,23 @@ function AddPerson({ onClose, onDone }) {
         <Field as="select" label="Role" {...bind('role')}><option value="staff">Staff: orders and customers</option><option value="owner">Owner: also manages the team</option></Field>
         <button className="btn btn-main" aria-busy={busy}>Create login</button>
       </form>
+    </Dialog>
+  )
+}
+function DeletePerson({ user, onClose, onDone }) {
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const remove = async () => {
+    if (busy) return
+    setBusy(true)
+    try { onDone(await api('DELETE', `/users/${user.id}`)) } catch (x) { setError(x.message); setBusy(false) }
+  }
+  return (
+    <Dialog title={`Delete ${user.name}?`} onClose={onClose}>
+      <p className="mb-1">{user.email}</p>
+      <p className="mb-4 text-muted">They are signed out at once and can’t sign in again. This can’t be undone. Their name stays on past orders and invoices.</p>
+      {error && <div className="mb-4"><Alert>{error}</Alert></div>}
+      <div className="grid grid-cols-2 gap-2"><button className="btn" onClick={onClose}>Keep</button><button className="btn btn-bad" aria-busy={busy} onClick={remove}>Delete</button></div>
     </Dialog>
   )
 }

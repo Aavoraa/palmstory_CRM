@@ -146,3 +146,23 @@ test('staff cannot manage the team; a switched-off login stops at once', async (
   assert.ok(list.every((u) => !('password_hash' in u)))
   assert.equal((await call('GET', '/crm/orders', null, { as: staffCookie })).status, 401)
 })
+test('an owner can delete a person; their name stays on past work and the email is free again', async () => {
+  const person = { name: 'Rohoni', email: 'rohoni@example.com', password: PW, role: 'owner' }
+  const added = (await call('POST', '/crm/users', person)).data.find((u) => u.email === person.email)
+  const theirs = (await call('POST', '/crm/login', { email: person.email, password: PW }, { as: '' })).cookie
+  const o = (await call('POST', '/crm/orders', shop(), { as: theirs })).data
+  await call('POST', '/crm/users', { ...person, email: 'helper@example.com', role: 'staff' })
+  const helper = (await call('POST', '/crm/login', { email: 'helper@example.com', password: PW }, { as: '' })).cookie
+  assert.equal((await call('DELETE', `/crm/users/${added.id}`, null, { as: helper })).status, 403)
+  assert.equal((await call('DELETE', '/crm/users/1')).status, 400) // not yourself
+
+  const left = await call('DELETE', `/crm/users/${added.id}`)
+  assert.equal(left.status, 200)
+  assert.ok(left.data.every((u) => u.id !== added.id))
+  assert.equal((await call('GET', '/crm/orders', null, { as: theirs })).status, 401)
+  assert.equal((await call('POST', '/crm/login', { email: person.email, password: PW }, { as: '' })).status, 401)
+  assert.equal((await call('PUT', `/crm/users/${added.id}`, { active: true })).status, 404)
+  assert.equal((await call('DELETE', `/crm/users/${added.id}`)).status, 404)
+  assert.ok((await call('GET', `/crm/orders/${o.id}`)).data.events.some((e) => e.user === 'Rohoni'))
+  assert.equal((await call('POST', '/crm/users', person)).status, 201)
+})
