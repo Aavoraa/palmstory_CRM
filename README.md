@@ -1,6 +1,6 @@
 # The Palm Story CRM
 
-Manages orders from the [website](https://github.com/Aavoraa/thepalmstory_website) and offline orders (walk-in, phone, WhatsApp, Instagram, corporate) in one place.
+Manages orders from the [website](https://github.com/Aavoraa/thepalmstory_website) and offline orders (phone, WhatsApp, Instagram, corporate) in one place.
 
 | Folder | What it holds |
 | --- | --- |
@@ -34,6 +34,30 @@ npm run sync-catalog
 ```
 
 Restart the CRM, then commit `catalog.json`. This expects the website project in a folder next to this one; otherwise set `WEBSITE_PATH`.
+
+## Leads from Google Sheets
+
+**Switched off.** The menu item, pages, Settings section and automatic reading are disconnected; the code and saved leads are kept.
+
+Reads the Google Sheet that Meta (Facebook and Instagram) lead forms fill, through its link. The owner pastes the link under **Settings**.
+
+- The sheet must be shared as **Anyone with the link: Viewer**, so anyone who gets the link can read the leads in it. Keep the link private.
+- Every sub-sheet with a phone or email column is read. The owner can leave some out; new ones are added by themselves.
+- New rows become leads within two minutes. Nothing is ever written to the sheet; follow-ups stay in the CRM.
+
+## Quotations
+
+**Quotations** in the menu makes price quotations in the format of The Palm Story's Word form. They can be edited or deleted at any time and are not counted as sales. **Create invoice** on a quotation opens the invoice form filled in from it; a quotation can have one active invoice. GST is added on top of the prices, unlike on invoices, where prices already include it.
+
+## Invoices
+
+Printed in the format of The Palm Story's Word tax invoice. The company line, website, bank account and GSTIN come from **Settings**. With a GSTIN, the GST is taken out of the prices and shown on its own lines.
+
+Open **Invoices** in the menu (or any order) and choose **Create invoice**, then print it or save it as a PDF. **New invoice** there makes one by hand, without an order; it isn’t counted in orders or sales.
+
+- Numbers run in order and restart each April, e.g. `INV/2627/0001`. You can type your own instead; the next one carries on from it (`PS-101`, then `PS-102`). A number can’t be used twice.
+- An invoice never changes once created. To correct one, cancel it and create another; its number is not reused.
+- GST is optional and typed on each invoice. With a GSTIN in Settings, it is shown as one GST line within your state (CGST and SGST together), IGST outside it. Order prices already include it; on typed invoices you choose whether it is included or added on top. Delivery and discounts are shared across the items by value.
 
 ## Put it online
 

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { money, shortDay, statusLabel, useLoad } from '../api'
+import { day, money, shortDay, statusLabel, useLoad } from '../api'
 import { Empty, Loaded, Source } from '../ui'
 import { OrderList } from './Orders'
 
@@ -55,7 +55,7 @@ function Body({ d }) {
               <li key={o.id}>
                 <Link to={`/orders/${o.id}`} className="flex flex-wrap justify-between gap-x-4 gap-y-1 py-2.5 hover:text-cocoa">
                   <span><b>{o.customer_name}</b> <span className="text-muted">{o.number} · {statusLabel(o.status, o.fulfilment)}</span></span>
-                  <span className={`font-semibold ${o.due_date < d.todayDate ? 'text-bad' : ''}`}>{o.due_date < d.todayDate ? `Late, was due ${shortDay(o.due_date)}` : o.due_date === d.todayDate ? 'Today' : shortDay(o.due_date)}</span>
+                  <span className={`font-semibold ${o.due_date < d.todayDate ? 'text-bad' : ''}`}>{o.due_date < d.todayDate ? `Late, was due ${day(o.due_date)}` : o.due_date === d.todayDate ? 'Today' : day(o.due_date)}</span>
                 </Link>
               </li>
             ))}
@@ -110,7 +110,7 @@ function Chart({ days }) {
         <div className="absolute inset-0 flex">
           {days.map((d, i) => (
             <button
-              key={d.day} type="button" aria-label={`${shortDay(d.day)}: website ${money(d.website)}, offline ${money(d.offline)}`}
+              key={d.day} type="button" aria-label={`${day(d.day)}: website ${money(d.website)}, offline ${money(d.offline)}`}
               onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)} onFocus={() => setHover(i)} onBlur={() => setHover(null)}
               className="relative flex h-full flex-1 cursor-default flex-col items-center justify-end gap-[2px] hover:bg-soft/60"
             >
@@ -118,7 +118,7 @@ function Chart({ days }) {
               {d.website > 0 && <span className={`w-[60%] max-w-6 bg-web ${d.offline ? '' : 'rounded-t'}`} style={{ height: h(d.website) }} />}
               {hover === i && (
                 <span className={`pointer-events-none absolute top-0 z-10 w-44 rounded-lg border border-line bg-white p-3 text-left text-sm shadow-md ${i > 6 ? 'right-full' : 'left-full'}`}>
-                  <b>{shortDay(d.day)}</b>
+                  <b>{day(d.day)}</b>
                   {['website', 'offline'].map((k) => <span key={k} className="mt-1 flex justify-between"><Source source={k} /><span className="num">{money(d[k])}</span></span>)}
                 </span>
               )}
@@ -133,7 +133,7 @@ function Chart({ days }) {
         <summary className="text-muted">Show as a table</summary>
         <table className="num mt-2 w-full text-left">
           <thead><tr><th>Day</th><th className="text-right">Website</th><th className="text-right">Offline</th></tr></thead>
-          <tbody>{days.map((d) => <tr key={d.day} className="border-t border-line"><td className="py-1">{shortDay(d.day)}</td><td className="text-right">{money(d.website)}</td><td className="text-right">{money(d.offline)}</td></tr>)}</tbody>
+          <tbody>{days.map((d) => <tr key={d.day} className="border-t border-line"><td className="py-1">{day(d.day)}</td><td className="text-right">{money(d.website)}</td><td className="text-right">{money(d.offline)}</td></tr>)}</tbody>
         </table>
       </details>
     </section>

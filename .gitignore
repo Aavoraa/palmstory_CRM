@@ -6,3 +6,5 @@ dist
 # order data: never commit customer details
 backend/data/
 backend/backups/
+# Google keys, in case one was downloaded
+*google-key*.json

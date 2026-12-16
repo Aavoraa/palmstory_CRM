@@ -52,15 +52,50 @@ export function useLoad(path, { poll } = {}) {
   return { data: s.data, error: s.error, stale: s.path !== path, reload: load, setData: (data) => set({ path, data, error: null }) }
 }
 
+/** A tab left open keeps running the old CRM after an update, so check on every page change and reload when there is a new one */
+export function useLatestVersion(pathname) {
+  useEffect(() => {
+    if (!import.meta.env.PROD) return
+    const script = (doc) => doc.querySelector('script[type="module"][src]')?.getAttribute('src')
+    let live = true
+    fetch('/index.html', { cache: 'no-store' }).then((r) => (r.ok ? r.text() : '')).then((html) => {
+      const latest = script(new DOMParser().parseFromString(html, 'text/html'))
+      if (!live || !latest || latest === script(document) || sessionStorage.getItem('reloaded-for') === latest) return
+      sessionStorage.setItem('reloaded-for', latest) // once per version, so it can never loop
+      window.location.reload()
+    }).catch(() => {})
+    return () => { live = false }
+  }, [pathname])
+}
+
+/** Browsers suggest the page title as the PDF's file name, so change it while printing */
+export function usePrintTitle(name) {
+  useEffect(() => {
+    let old = document.title
+    const before = () => { old = document.title; document.title = name.replace(/[\\/:*?"<>|]/g, '-') }
+    const after = () => { document.title = old }
+    window.addEventListener('beforeprint', before)
+    window.addEventListener('afterprint', after)
+    return () => { window.removeEventListener('beforeprint', before); window.removeEventListener('afterprint', after) }
+  }, [name])
+}
+
 /* ───────── wording and formats ───────── */
 export const money = (n) => `${n < 0 ? '−' : ''}₹${Math.abs(n).toLocaleString('en-IN')}`
+/** An amount in paise; shows paise only when there are any */
+export const rupees = (p) => `₹${(p / 100).toLocaleString('en-IN', { minimumFractionDigits: p % 100 ? 2 : 0, maximumFractionDigits: 2 })}`
 const fmt = (o) => { const f = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', ...o }); return (v) => f.format(new Date(v)) }
-export const day = fmt({ day: 'numeric', month: 'short', year: 'numeric' })
-export const shortDay = fmt({ day: 'numeric', month: 'short' })
-export const dayTime = fmt({ day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
+const time = fmt({ hour: 'numeric', minute: '2-digit' })
+const dashed = (f) => (v) => f(v).replace(/\D+/g, '-')
+/** DD-MM-YYYY, the same everywhere in the CRM and on paper */
+export const day = dashed(fmt({ day: '2-digit', month: '2-digit', year: 'numeric' }))
+/** DD-MM, for the narrow labels under the chart */
+export const shortDay = dashed(fmt({ day: '2-digit', month: '2-digit' }))
+export const dayTime = (v) => `${day(v)}, ${time(v)}`
 export const todayIndia = () => new Date(Date.now() + 330 * 60e3).toISOString().slice(0, 10)
 
 export const CHANNELS = { website: 'Website', 'walk-in': 'Walk-in', phone: 'Phone call', whatsapp: 'WhatsApp', instagram: 'Instagram', corporate: 'Corporate', other: 'Other' }
+export const LEAD_STATUS = { new: 'New', contacted: 'Contacted', interested: 'Interested', won: 'Ordered', lost: 'Not interested' }
 export const METHODS = { cash: 'Cash', upi: 'UPI', card: 'Card', bank: 'Bank transfer' }
 export const PAY_PREF = { upi: 'UPI', card: 'Card', cod: 'Cash on delivery' }
 export const STATUS_KEYS = ['new', 'confirmed', 'packed', 'dispatched', 'delivered', 'cancelled']

@@ -35,6 +35,7 @@ export function orderService(db) {
     const o = need(id)
     return {
       ...o,
+      invoice: get("SELECT number FROM invoices WHERE order_id = ? AND cancelled_at = ''", id)?.number ?? null,
       items: all('SELECT * FROM order_items WHERE order_id = ? ORDER BY id', id),
       payments: all('SELECT p.*, u.name AS user FROM payments p LEFT JOIN users u ON u.id = p.user_id WHERE order_id = ? ORDER BY p.id', id),
       events: all('SELECT e.*, u.name AS user FROM order_events e LEFT JOIN users u ON u.id = e.user_id WHERE order_id = ? ORDER BY e.id DESC', id),
@@ -182,6 +183,11 @@ export function orderService(db) {
       o.customer_id = linkCustomer(o, { overwrite: true })
       const id = insert(o, items, clientKey, user.id)
       event(id, user.id, 'Order entered')
+      const lead = Number.isSafeInteger(b.lead_id) && get("SELECT id FROM leads WHERE id = ?", b.lead_id)
+      if (lead) {
+        run("UPDATE leads SET status = 'won', order_id = ?, follow_up = '', updated_at = ?, version = version + 1 WHERE id = ?", id, now(), lead.id)
+        run('INSERT INTO lead_events (lead_id, user_id, text, created_at) VALUES (?,?,?,?)', lead.id, user.id, `Order TPS-${1000 + id} created`, now())
+      }
       setStatus(id, { status: b.status === 'delivered' ? 'delivered' : 'confirmed' }, user)
       if (b.paid_amount) {
         try {

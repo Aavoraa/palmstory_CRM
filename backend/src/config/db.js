@@ -51,6 +51,34 @@ CREATE TABLE IF NOT EXISTS order_events (
   text TEXT NOT NULL, created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS events_order ON order_events(order_id);
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS leads (
+  id INTEGER PRIMARY KEY, external_id TEXT NOT NULL UNIQUE, sheet_id TEXT NOT NULL DEFAULT '', platform TEXT NOT NULL DEFAULT '',
+  name TEXT NOT NULL, phone TEXT NOT NULL DEFAULT '', phone_text TEXT NOT NULL DEFAULT '', email TEXT NOT NULL DEFAULT '', city TEXT NOT NULL DEFAULT '',
+  campaign TEXT NOT NULL DEFAULT '', ad TEXT NOT NULL DEFAULT '', form TEXT NOT NULL DEFAULT '', answers TEXT NOT NULL DEFAULT '[]',
+  status TEXT NOT NULL DEFAULT 'new', follow_up TEXT NOT NULL DEFAULT '', assigned_to INTEGER REFERENCES users(id), note TEXT NOT NULL DEFAULT '',
+  order_id INTEGER REFERENCES orders(id), created_at TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT '', version INTEGER NOT NULL DEFAULT 1
+);
+CREATE INDEX IF NOT EXISTS leads_phone ON leads(phone);
+CREATE TABLE IF NOT EXISTS lead_events (
+  id INTEGER PRIMARY KEY, lead_id INTEGER NOT NULL REFERENCES leads(id), user_id INTEGER REFERENCES users(id),
+  text TEXT NOT NULL, created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS events_lead ON lead_events(lead_id);
+-- "data" is the invoice exactly as created (JSON); an order has at most one that is not cancelled.
+-- one typed by hand has no order
+CREATE TABLE IF NOT EXISTS invoices (
+  id INTEGER PRIMARY KEY, number TEXT NOT NULL UNIQUE, fy TEXT NOT NULL, serial INTEGER NOT NULL,
+  order_id INTEGER REFERENCES orders(id), client_key TEXT UNIQUE, data TEXT NOT NULL,
+  created_by INTEGER REFERENCES users(id), created_at TEXT NOT NULL,
+  cancelled_by INTEGER REFERENCES users(id), cancelled_at TEXT NOT NULL DEFAULT '', UNIQUE (fy, serial)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS invoices_active ON invoices(order_id) WHERE cancelled_at = '';
+-- "data" is the whole quotation (JSON)
+CREATE TABLE IF NOT EXISTS quotations (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, number TEXT UNIQUE, client_key TEXT UNIQUE, data TEXT NOT NULL,
+  created_by INTEGER REFERENCES users(id), created_at TEXT NOT NULL, updated_at TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1
+);
 -- "day" is the order date in India (UTC+5:30)
 CREATE VIEW IF NOT EXISTS order_view AS
   SELECT o.*, CASE WHEN o.channel = 'website' THEN 'website' ELSE 'offline' END AS source,
@@ -64,6 +92,16 @@ export function openDb(path) {
   const db = new Database(path)
   db.pragma('journal_mode = WAL')
   db.pragma('foreign_keys = ON')
+  // the first version of this table needed an order for every invoice
+  const old = db.pragma('table_info(invoices)')
+  if (old.length && !old.some((c) => c.name === 'client_key')) {
+    db.transaction(() => {
+      db.exec('DROP INDEX IF EXISTS invoices_active; ALTER TABLE invoices RENAME TO invoices_old')
+      db.exec(SCHEMA)
+      const cols = old.map((c) => c.name).join(', ')
+      db.exec(`INSERT INTO invoices (${cols}) SELECT ${cols} FROM invoices_old; DROP TABLE invoices_old`)
+    })()
+  }
   db.exec(SCHEMA)
   return db
 }
