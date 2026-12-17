@@ -3,10 +3,14 @@ import { Router } from 'express'
 import { orderService, OFFLINE_CHANNELS } from '../services/orders.js'
 import { invoiceService } from '../services/invoices.js'
 import { quotationService } from '../services/quotations.js'
+import { reportService } from '../services/report.js'
+import { activityService } from '../services/activity.js'
+import { formatService } from '../services/format.js'
 import { authService } from '../services/auth.js'
 import { leadService } from '../services/leads.js'
 import { sheetService } from '../services/sheets.js'
 import { catalog } from '../services/catalog.js'
+import { productService } from '../services/products.js'
 import { AppError } from '../services/validate.js'
 
 const COOKIE = 'tps_crm'
@@ -44,9 +48,15 @@ export function crmRoutes({ db, setupCode, production, limit, sheetFetch }) {
   r.use((req, _res, next) => { if (!req.user) throw new AppError(401, 'Please sign in'); next() })
 
   r.post('/password', loginLimit, async (req, res) => signIn(res, await auth.changePassword(req.body, req.user)))
-  r.get('/catalog', (_req, res) => res.json({ ...catalog, channels: OFFLINE_CHANNELS }))
+  const products = productService(db)
+  r.get('/catalog', async (_req, res) => res.json({ ...catalog, products: await products.everything(), channels: OFFLINE_CHANNELS }))
   r.get('/dashboard', async (_req, res) => res.json(await orders.dashboard()))
-  r.get('/new-count', async (_req, res) => res.json({ count: await orders.newCount(), leads: await leads.todoCount() }))
+  const reports = reportService(db)
+  r.get('/sales-report', async (req, res) => res.json(await reports.report(req.query)))
+  r.get('/new-count', async (_req, res) => {
+    const [count, newest] = await Promise.all([orders.newCount(), orders.newest()])
+    res.json({ count, newest })
+  })
 
   r.get('/orders', async (req, res) => res.json(await orders.list(req.query)))
   r.get('/orders.csv', async (req, res) => res.attachment('palm-story-orders.csv').type('text/csv').send(await orders.csv(req.query)))
@@ -63,9 +73,15 @@ export function crmRoutes({ db, setupCode, production, limit, sheetFetch }) {
 
   r.get('/customers', async (req, res) => res.json(await orders.customers(req.query)))
   r.get('/customers/:id', async (req, res) => res.json(await orders.customer(id(req))))
-  r.put('/customers/:id/notes', async (req, res) => res.json(await orders.saveCustomerNotes(id(req), req.body)))
+  r.put('/customers/:id/notes', async (req, res) => res.json(await orders.saveCustomerNotes(id(req), req.body, req.user)))
 
   const ownerOnly = (message) => (req, _res, next) => { if (req.user.role !== 'owner') throw new AppError(403, message); next() }
+  r.use('/products', ownerOnly('Only the owner can change products and prices'))
+  r.get('/products', async (_req, res) => res.json(await products.list()))
+  r.post('/products', async (req, res) => res.status(201).json(await products.create(req.body, req.user)))
+  r.put('/products/:slug', async (req, res) => res.json(await products.update(req.params.slug, req.body, req.user)))
+  r.delete('/products/:slug', async (req, res) => res.json(await products.remove(req.params.slug, req.user)))
+
   const sheetOwner = ownerOnly('Only the owner can connect a sheet')
   r.get('/leads', async (req, res) => res.json(await leads.list(req.query)))
   r.post('/leads/sync', async (_req, res) => res.json(await sheet.sync()))
@@ -81,18 +97,29 @@ export function crmRoutes({ db, setupCode, production, limit, sheetFetch }) {
   r.get('/invoices/:id', async (req, res) => res.json(await invoices.one(id(req))))
   r.post('/invoices/:id/cancel', async (req, res) => res.json(await invoices.cancelOne(id(req), req.user)))
   r.get('/invoice-settings', async (_req, res) => res.json({ ...(await invoices.settings()), next_number: await invoices.nextNumber() }))
-  r.put('/invoice-settings', ownerOnly('Only the owner can change invoice details'), async (req, res) => res.json(await invoices.saveSettings(req.body)))
+  r.put('/invoice-settings', ownerOnly('Only the owner can change invoice details'), async (req, res) => res.json(await invoices.saveSettings(req.body, req.user)))
+
+  const format = formatService(db)
+  r.get('/paper-format', async (_req, res) => res.json(await format.get()))
+  r.put('/paper-format', ownerOnly('Only the owner can change the format'), async (req, res) => res.json(await format.save(req.body, req.user)))
+  r.get('/paper-layout/:paper', async (req, res) => res.json(await format.layout(req.params.paper)))
+  r.use('/paper-layout', ownerOnly('Only the owner can change the layout'))
+  r.put('/paper-layout/:paper', async (req, res) => res.json(await format.saveLayout(req.params.paper, req.body, req.user)))
+  r.delete('/paper-layout/:paper', async (req, res) => res.json(await format.removeLayout(req.params.paper, req.user)))
 
   r.get('/quotations', async (req, res) => res.json(await quotations.list(req.query)))
   r.post('/quotations', async (req, res) => res.status(201).json(await quotations.create(req.body, req.user)))
   r.get('/quotations/defaults', (_req, res) => res.json(quotations.defaults()))
   r.get('/quotations/:id', async (req, res) => res.json(await quotations.detail(id(req))))
-  r.put('/quotations/:id', async (req, res) => res.json(await quotations.update(id(req), req.body)))
-  r.delete('/quotations/:id', async (req, res) => res.json(await quotations.remove(id(req))))
+  r.put('/quotations/:id', async (req, res) => res.json(await quotations.update(id(req), req.body, req.user)))
+  r.delete('/quotations/:id', async (req, res) => res.json(await quotations.remove(id(req), req.user)))
+
+  const activity = activityService(db)
+  r.get('/activity', ownerOnly('Only the owner can see the activity list'), async (req, res) => res.json(await activity.list(req.query)))
 
   r.use('/users', ownerOnly('Only the owner can manage the team'))
   r.get('/users', async (_req, res) => res.json(await auth.listUsers()))
-  r.post('/users', async (req, res) => { await auth.createUser(req.body); res.status(201).json(await auth.listUsers()) })
+  r.post('/users', async (req, res) => { await auth.createUser(req.body, req.user); res.status(201).json(await auth.listUsers()) })
   r.put('/users/:id', async (req, res) => { await auth.updateUser(id(req), req.body, req.user); res.json(await auth.listUsers()) })
   r.delete('/users/:id', async (req, res) => { await auth.deleteUser(id(req), req.user); res.json(await auth.listUsers()) })
   return r

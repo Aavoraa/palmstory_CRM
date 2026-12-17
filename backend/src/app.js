@@ -12,6 +12,7 @@ export function createApp({ db, setupCode, origins = [], production = false, tru
   const app = express()
   app.set('trust proxy', trustProxy)
   app.use(helmet({ contentSecurityPolicy: { directives: { upgradeInsecureRequests: production ? [] : null } }, strictTransportSecurity: production }))
+  app.use('/api/crm/paper-layout', express.json({ limit: '2100kb' })) // a Word file
   app.use(express.json({ limit: '200kb' }))
   const limit = (max, message, opts = {}) =>
     limits ? rateLimit({ windowMs: 15 * 60e3, limit: max, message: { error: message }, standardHeaders: true, legacyHeaders: false, ...opts }) : (_q, _s, next) => next()

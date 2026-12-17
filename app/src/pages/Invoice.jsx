@@ -4,6 +4,9 @@ import { Link, useParams } from 'react-router-dom'
 import { ArrowLeft, Phone, Printer } from 'lucide-react'
 import { api, day, rupees, todayIndia, useLoad, usePrintTitle } from '../api'
 import { Alert, Dialog, Field, Loaded, useToast } from '../ui'
+import { Sheet, Signature, TableHead, WithFormat } from '../Sheet'
+import { wording } from '../paperFormat'
+import { WordPaper, invoiceValues } from '../WordPaper'
 import { amounts, boxSize, inWords } from '../invoiceFormat'
 
 export default function Invoice() {
@@ -133,8 +136,12 @@ function Issued({ v, onChange }) {
 const paise = (n) => (n / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const Pair = ({ label, children }) => (children ? <p><b>{label}:</b> {children}</p> : null)
 
-/** The invoice itself, the same on screen and on paper. Follows The_Palm_Story_Tax_Invoice.docx */
-export function Paper({ inv, paid }) {
+/** The invoice itself, the same on screen and on paper */
+export const Paper = (props) => <WithFormat>{(format) => (format.layouts.invoice ? <WordPaper paper="invoice" layout={format.layouts.invoice} values={invoiceValues(props)} /> : <InvoiceSheet {...props} format={format} />)}</WithFormat>
+
+/** Follows The_Palm_Story_Tax_Invoice.docx unless changed on the Format page */
+export function InvoiceSheet({ inv, paid, format }) {
+  const t = wording(format, 'invoice'), { show } = format.invoice
   const { seller, buyer, order: o, gst } = inv
   const a = amounts(inv)
   const bank = seller.bank || {}
@@ -147,15 +154,10 @@ export function Paper({ inv, paid }) {
     ...a.gst,
   ].filter(Boolean)
   return (
-    <div className="quote bill">
-      <div className="flex items-center justify-between">
-        <img src="/quotation-logo.jpg" alt={seller.name} className="w-36" />
-        <p className="q-title uppercase">Tax invoice</p>
-      </div>
-
+    <Sheet format={format} className="bill" title={t.title} showLogo={show.logo} alt={seller.name}>
       <div className="grid grid-cols-[1fr_1fr] gap-x-6">
         <div>
-          <h3 className="q-heading">FROM</h3>
+          <h3 className="q-heading">{t.from}</h3>
           <div className="px-2.5 py-1">
             <p className="text-[1.15em] font-bold">{seller.name}</p>
             {seller.company && <p>A Unit of {seller.company}</p>}
@@ -165,16 +167,16 @@ export function Paper({ inv, paid }) {
           </div>
         </div>
         <div>
-          <h3 className="q-heading">INVOICE DETAILS</h3>
+          <h3 className="q-heading">{t.details}</h3>
           <div className="px-2.5 py-1">
             <Pair label="Invoice No">{inv.number}</Pair>
             <Pair label="Invoice Date">{day(inv.created_at || todayIndia())}</Pair>
-            <Pair label="Order No">{o.number && `${o.number}, ${day(o.placed_at)}`}</Pair>
+            <Pair label="Order No">{show.order_number && o.number && `${o.number}, ${day(o.placed_at)}`}</Pair>
           </div>
         </div>
       </div>
 
-      <h3 className="q-heading">BILLING TO</h3>
+      <h3 className="q-heading">{t.customer}</h3>
       <div className="b-box">
         <Pair label="Name">{buyer.name}</Pair>
         <Pair label="Company">{buyer.company}</Pair>
@@ -185,10 +187,10 @@ export function Paper({ inv, paid }) {
         <Pair label="GSTIN">{buyer.gstin}</Pair>
       </div>
 
-      <h3 className="q-heading">PRODUCT DETAILS</h3>
+      <h3 className="q-heading">{t.products}</h3>
       <table className="q-table num">
         <colgroup><col style={{ width: '7%' }} /><col style={{ width: '38%' }} /><col style={{ width: '14%' }} /><col style={{ width: '14%' }} /><col style={{ width: '12%' }} /><col style={{ width: '15%' }} /></colgroup>
-        <thead><tr><th>SL NO</th><th>PRODUCT DESCRIPTION</th><th>RATE PER BOX</th><th>QUANTITY (Kg)</th><th>UNIT (Boxes)</th><th>AMOUNT (₹)</th></tr></thead>
+        <TableHead words={t} standard={format.standard.invoice.text} font={format.font} />
         <tbody>
           {o.items.map((i, n) => {
             const more = [i.packaging, gst?.[n].hsn && `HSN ${gst[n].hsn}`].filter(Boolean)
@@ -208,14 +210,16 @@ export function Paper({ inv, paid }) {
         </tbody>
       </table>
 
-      <div className="break-inside-avoid">
-        <h3 className="q-heading">AMOUNT IN WORDS</h3>
-        <div className="b-box"><p>Rupees {inWords(o.total)}</p></div>
-      </div>
-
-      {(bank.number || paid > 0) && (
+      {show.words && (
         <div className="break-inside-avoid">
-          <h3 className="q-heading">PAYMENT DETAILS</h3>
+          <h3 className="q-heading">{t.words}</h3>
+          <div className="b-box"><p>Rupees {inWords(o.total)}</p></div>
+        </div>
+      )}
+
+      {show.payment && (bank.number || paid > 0) && (
+        <div className="break-inside-avoid">
+          <h3 className="q-heading">{t.payment}</h3>
           <div className="b-box grid grid-cols-[3fr_2fr] gap-x-6">
             <Pair label="Account Name">{bank.name}</Pair>
             <Pair label="IFSC">{bank.ifsc}</Pair>
@@ -227,11 +231,12 @@ export function Paper({ inv, paid }) {
         </div>
       )}
       {seller.note && <p className="mt-3 px-2.5 whitespace-pre-line">{seller.note}</p>}
-      <div className="b-foot break-inside-avoid">
+      {show.signature && <Signature>{t.signature}</Signature>}
+      {show.footer && <div className="b-foot break-inside-avoid">
         <span className="flex items-center gap-1.5">{seller.phone && <><Phone size={14} fill="currentColor" strokeWidth={0} />{seller.phone}</>}</span>
-        <b>THANK YOU FOR CHOOSING US</b>
+        <b>{t.thanks}</b>
         <span className="text-right">{site}</span>
-      </div>
-    </div>
+      </div>}
+    </Sheet>
   )
 }

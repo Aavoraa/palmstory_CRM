@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Link, useParams } from 'react-router-dom'
-import { ArrowLeft, FileText, Gift, MessageCircle, Pencil, Phone, Printer } from 'lucide-react'
+import { ArrowLeft, FileText, Gift, MessageCircle, Pencil, Phone, Printer, X } from 'lucide-react'
 import { api, CHANNELS, METHODS, PAY_PREF, STATUS_KEYS, day, dayTime, digits, money, statusLabel, useLoad } from '../api'
 import { Alert, Choices, Dialog, Field, Loaded, Payment, Source, Status, useToast } from '../ui'
+import WhatsApp from './WhatsApp'
 
 export default function Order() {
   const { id } = useParams()
@@ -34,6 +35,7 @@ function Body({ o, onChange }) {
   const [dialog, setDialog] = useState(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [tell, setTell] = useState(false) // just marked as something the customer would like to know
   const closed = ['delivered', 'cancelled'].includes(o.status)
   const next = nextStep(o)
 
@@ -44,6 +46,7 @@ function Body({ o, onChange }) {
       onChange(await api('POST', `/orders/${o.id}/status`, { status, ...extra }))
       setError('')
       setDialog(null)
+      setTell(!!o.phone && ['confirmed', 'dispatched', 'delivered'].includes(status))
       toast(`Order marked as ${statusLabel(status, o.fulfilment).toLowerCase()}`)
     } catch (x) { setError(x.message) }
     setBusy(false)
@@ -69,6 +72,13 @@ function Body({ o, onChange }) {
       </div>
 
       {error && !dialog && <div className="mb-4"><Alert>{error}</Alert></div>}
+      {tell && (
+        <div role="status" className="panel mb-4 flex flex-wrap items-center gap-3 px-4 py-3">
+          <span className="min-w-0 flex-1">Let {o.customer_name} know?</span>
+          <button className="btn" onClick={() => setDialog('whatsapp')}><MessageCircle size={16} /> WhatsApp message</button>
+          <button type="button" aria-label="Dismiss" className="-m-1 p-2 text-muted hover:text-espresso" onClick={() => setTell(false)}><X size={18} /></button>
+        </div>
+      )}
       {o.cancel_reason && <p className="mb-4 rounded-lg bg-[#EEEAE6] px-4 py-3 text-sm">Cancelled: {o.cancel_reason}</p>}
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] lg:grid-rows-[auto_1fr]">
@@ -105,7 +115,7 @@ function Body({ o, onChange }) {
             {o.phone && (
               <div className="mt-4 grid grid-cols-2 gap-2">
                 <a className="btn px-2!" href={`tel:+91${o.phone}`}><Phone size={16} /> Call</a>
-                <a className="btn px-2!" href={`https://wa.me/91${o.phone}`} target="_blank" rel="noopener noreferrer"><MessageCircle size={16} /> WhatsApp</a>
+                <button type="button" className="btn px-2!" onClick={() => setDialog('whatsapp')}><MessageCircle size={16} /> WhatsApp</button>
               </div>
             )}
           </section>
@@ -119,6 +129,7 @@ function Body({ o, onChange }) {
         <History o={o} onChange={onChange} />
       </div>
 
+      {dialog === 'whatsapp' && <WhatsApp o={o} onClose={() => { setDialog(null); setTell(false) }} />}
       {dialog === 'dispatched' && <Dispatch o={o} error={error} busy={busy} onClose={() => { setDialog(null); setError('') }} onSave={(x) => setStatus('dispatched', x)} />}
       {dialog === 'cancelled' && <Cancel o={o} error={error} busy={busy} onClose={() => { setDialog(null); setError('') }} onSave={(x) => setStatus('cancelled', x)} />}
       {createPortal(<Slip o={o} />, document.getElementById('print'))}

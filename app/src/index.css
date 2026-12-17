@@ -9,6 +9,7 @@
   --color-soft: #F4EDE3;
   --color-muted: #6B584F;
   --color-bad: #A32219;
+  --color-good: #2C5A22;
   --color-web: #A8382C;      /* chart + badge: website */
   --color-offline: #C28A2E;  /* chart + badge: offline */
   --font-sans: "Inter", ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
@@ -39,27 +40,37 @@
   .link { color: var(--color-cocoa); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
   .num { font-variant-numeric: tabular-nums; }
   .slip { display: none; }
+  /* pictures placed behind the text stay in front of the page itself */
+  .word section { isolation: isolate; }
+  .word img { display: block; max-width: none; }
 
   /* the quotation, in the look of The Palm Story's Word form */
-  .quote { min-width: 40rem; color: #3A2818; font-family: Calibri, Carlito, "Segoe UI", sans-serif; font-size: 14.5px; line-height: 1.4; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
-  .bill { font-family: "Trebuchet MS", "Fira Sans", sans-serif; font-size: 13.5px; }
+  .quote { min-width: 40rem; color: #3A2818; font-family: var(--p-font, Calibri, Carlito, "Segoe UI", sans-serif); font-size: 14.5px; line-height: 1.4; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .bill { font-family: var(--p-font, "Trebuchet MS", "Fira Sans", sans-serif); font-size: 13.5px; }
   .bill .q-title { font-family: inherit; letter-spacing: .1em; }
-  .bill .q-heading { padding-left: .1rem; border-color: #B8834A; font-size: 13.5px; letter-spacing: .25em; }
-  .b-box { background: #F7F3EB; border-left: 4px solid #B8834A; padding: .5rem .9rem; }
-  .b-foot { margin-top: 1.25rem; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 1rem; background: #4A2A0F; color: #FFF2CC; padding: 1rem 1.25rem; }
-  .q-title { color: #582808; font-family: Cambria, Caladea, Georgia, serif; font-size: 22px; font-weight: 700; letter-spacing: .14em; }
-  .q-heading { margin: 1.25rem 0 .5rem; padding: 0 .6rem .3rem; border-bottom: 2px solid #AE8844; color: #4A2A0F; font-size: 15px; font-weight: 700; letter-spacing: .14em; break-after: avoid; }
+  .bill .q-heading { padding-left: .1rem; border-color: var(--p-accent, #B8834A); font-size: 13.5px; letter-spacing: .25em; }
+  .b-box { background: var(--p-box, #F7F3EB); border-left: 4px solid var(--p-accent, #B8834A); padding: .5rem .9rem; }
+  .b-foot { margin-top: 1.25rem; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 1rem; background: var(--p-dark, #4A2A0F); color: var(--p-on, #FFF2CC); padding: 1rem 1.25rem; }
+  .q-logo { width: calc(var(--logo, 9rem) * var(--p-logo, 1)); max-height: calc(var(--logo, 9rem) * 1.12 * var(--p-logo, 1)); object-fit: contain; object-position: left; }
+  .q-title { color: var(--p-dark, #582808); font-family: var(--p-font, Cambria, Caladea, Georgia, serif); font-size: 22px; font-weight: 700; letter-spacing: .14em; }
+  .q-heading { margin: 1.25rem 0 .5rem; padding: 0 .6rem .3rem; border-bottom: 2px solid var(--p-accent, #AE8844); color: var(--p-dark, #4A2A0F); font-size: 15px; font-weight: 700; letter-spacing: .14em; break-after: avoid; }
   .q-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
-  .q-table th { background: #4A2A0F; color: #fff; padding: .6rem .25rem; white-space: nowrap; text-align: center; }
-  .q-table td { border: 1px solid #D9BC82; padding: .4rem .6rem; overflow-wrap: anywhere; }
+  .q-table th { background: var(--p-dark, #4A2A0F); color: #fff; padding: .6rem .25rem; white-space: nowrap; text-align: center; }
+  .q-table td { border: 1px solid var(--p-line, #D9BC82); padding: .4rem .6rem; overflow-wrap: anywhere; }
   .q-table tr { break-inside: avoid; }
-  .q-terms { list-style: decimal; background: #F7F3EB; border-left: 5px solid #AE8844; padding: .6rem 1rem .6rem 3rem; }
+  .q-terms { list-style: decimal; background: var(--p-box, #F7F3EB); border-left: 5px solid var(--p-accent, #AE8844); padding: .6rem 1rem .6rem 3rem; }
   .q-terms li { padding: .12rem 0 .12rem .4rem; }
-  .q-terms li::marker { color: #632423; font-weight: 700; }
-  .q-thanks { margin-top: 1.25rem; background: #4A2A0F; color: #FFFFCC; padding: .6rem; text-align: center; font-size: 16px; font-weight: 700; }
+  .q-terms li::marker { color: var(--p-dark, #632423); font-weight: 700; }
+  .q-thanks { margin-top: 1.25rem; background: var(--p-dark, #4A2A0F); color: var(--p-on, #FFFFCC); padding: .6rem; text-align: center; font-size: 16px; font-weight: 700; }
 }
 
 @media print {
+  /* a Word layout brings its own page margins */
+  .slip:has(.word section) { padding: 0; }
+  .slip:has(.word section) > p { padding: 6mm 12mm 0; }
+  .slip .word { zoom: 1 !important; }
+  .slip .word section { width: 210mm !important; min-height: 0 !important; box-shadow: none !important; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+  .slip .word tr { break-inside: avoid; }
   /* with no page margin, browsers have no room to print their own date, title and address */
   @page { size: A4; margin: 0; }
   body { background: #fff; }
@@ -67,9 +78,9 @@
   .slip { display: block; padding: 12mm; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
   /* a short quotation stays on one page */
   .slip .quote { font-size: 13.5px; }
-  .slip .quote img { width: 6.5rem; }
+  .slip .quote { --logo: 6.5rem; }
   .slip .bill { font-size: 12px; }
-  .slip .bill img { width: 5.75rem; }
+  .slip .bill { --logo: 5.75rem; }
   .slip .b-box { padding-block: .35rem; }
   .slip .b-foot { margin-top: .8rem; padding-block: .7rem; }
   .slip .q-terms { padding-block: .35rem; }

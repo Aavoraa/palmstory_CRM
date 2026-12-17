@@ -52,6 +52,8 @@ test('website order: saved once, priced by the server', async () => {
   assert.equal(a.data.total, 660)
   assert.equal((await call('POST', '/store/orders', o, { as: '' })).data.number, a.data.number)
   assert.equal((await call('GET', '/crm/orders?source=website')).data.count, 1)
+  const [n] = (await call('GET', '/crm/new-count')).data.newest
+  assert.deepEqual([n.number, n.customer_name, n.total], [a.data.number, 'Meena R', 660])
   assert.equal((await call('POST', '/store/orders', web({ expectedTotal: 1 }), { as: '' })).status, 409)
   assert.equal((await call('POST', '/store/orders', web({ items: [{ slug: 'nope', variantId: 'x', qty: 1 }] }), { as: '' })).status, 400)
   for (const qty of [0, -1, 1.5, '2']) assert.equal((await call('POST', '/store/orders', web({ items: [{ ...web().items[0], qty }] }), { as: '' })).status, 400)
@@ -80,6 +82,7 @@ test('offline order: create, pay in parts, refund limits', async () => {
   const { status, data: o } = await call('POST', '/crm/orders', shop({ discount: 60, paid_amount: 200, paid_method: 'cash' }))
   assert.equal(status, 201)
   assert.deepEqual([o.total, o.paid, o.source, o.status], [700, 200, 'offline', 'confirmed'])
+  assert.ok((await call('GET', '/crm/new-count')).data.newest.every((x) => x.id !== o.id)) // no sound for what staff enter themselves
   const pay = (amount) => call('POST', `/crm/orders/${o.id}/payments`, { amount, method: 'upi' })
   assert.equal((await pay(501)).status, 400)
   assert.equal((await pay(500)).data.paid, 700)
@@ -165,4 +168,49 @@ test('an owner can delete a person; their name stays on past work and the email 
   assert.equal((await call('DELETE', `/crm/users/${added.id}`)).status, 404)
   assert.ok((await call('GET', `/crm/orders/${o.id}`)).data.events.some((e) => e.user === 'Rohoni'))
   assert.equal((await call('POST', '/crm/users', person)).status, 201)
+})
+test('a role can be changed, and the activity list shows who did what', async () => {
+  const list = async (q = '', as = cookie) => call('GET', `/crm/activity${q}`, null, { as })
+  const add = async (name, role) => (await call('POST', '/crm/users', { name, email: `${name}@example.com`, password: PW, role })).data.find((u) => u.name === name)
+  const login = async (name) => (await call('POST', '/crm/login', { email: `${name}@example.com`, password: PW }, { as: '' })).cookie
+  const asha = await add('Asha', 'owner')
+  const first = await login('Asha')
+  assert.equal((await call('PUT', '/crm/users/1', { role: 'staff' })).status, 400) // not yourself
+  assert.equal((await call('PUT', `/crm/users/${asha.id}`, { role: 'boss' })).status, 400)
+  assert.equal((await call('PUT', `/crm/users/${asha.id}`, { role: 'staff' })).data.find((u) => u.id === asha.id).role, 'staff')
+  assert.equal((await call('GET', '/crm/session', null, { as: first })).data.user, null) // signed out
+  const staff = await login('Asha')
+  assert.equal((await call('PUT', '/crm/users/1', { role: 'staff' }, { as: staff })).status, 403)
+  assert.equal((await list('', staff)).status, 403)
+
+  const o = (await call('POST', '/crm/orders', shop(), { as: staff })).data
+  const quote = { clientKey: key(), to: 'Meena', date: '2026-12-20', gst_rate: '5', items: [{ name: 'Laddu', qty: 1, unit_price: 100 }] }
+  const q = (await call('POST', '/crm/quotations', quote, { as: staff })).data
+  const e = (await call('PUT', `/crm/quotations/${q.id}`, { ...q, gst_rate: '', version: q.version }, { as: staff })).data
+  await call('PUT', `/crm/quotations/${q.id}`, { ...e, gst_rate: '' }, { as: staff }) // nothing changed, so nothing to list
+  const i = (await call('POST', '/crm/invoices', { clientKey: key(), name: 'Meena', state: 'Tamil Nadu', quotation_id: q.id, items: [{ name: 'Laddu', qty: 1, unit_price: 100 }] }, { as: staff })).data
+  await call('POST', `/crm/invoices/${i.id}/cancel`, null, { as: staff })
+  await call('DELETE', `/crm/quotations/${q.id}`, null, { as: staff })
+  const mine = (await list(`?person=${asha.id}`)).data
+  assert.deepEqual(mine.rows.map((r) => [r.subject, r.text, r.link, r.user]), [
+    ['', `Quotation ${q.number} deleted (Meena, ₹100)`, '', 'Asha'],
+    ['', `Invoice ${i.invoice.number} cancelled`, `/invoices/${i.id}`, 'Asha'],
+    ['', `Invoice ${i.invoice.number} created (Meena, ₹100) from quotation ${q.number}`, `/invoices/${i.id}`, 'Asha'],
+    ['', `Quotation ${q.number} edited: GST. Total changed from ₹105 to ₹100`, `/quotations/${q.id}`, 'Asha'],
+    ['', `Quotation ${q.number} created (Meena, ₹105)`, `/quotations/${q.id}`, 'Asha'],
+    [o.number, 'Marked as Preparing', `/orders/${o.id}`, 'Asha'], [o.number, 'Order entered', `/orders/${o.id}`, 'Asha'],
+  ])
+
+  await call('PUT', '/crm/invoice-settings', { name: 'The Palm Story', state: 'Tamil Nadu', bank: { name: 'A', number: '123456789012', ifsc: 'HDFC0001234' } })
+  const changed = (await list('?q=details changed')).data.rows[0].text
+  assert.equal(changed, 'Invoice details changed: bank account') // not the number itself
+  await call('DELETE', `/crm/users/${asha.id}`)
+  const all = (await list()).data
+  assert.deepEqual(all.rows.slice(0, 1).map((r) => r.text), ['Asha deleted from the team'])
+  assert.ok(all.people.find((u) => u.name === 'Asha').deleted)
+  assert.equal((await list(`?person=${asha.id}`)).data.count, 7)
+  assert.ok((await list('?person=website')).data.rows.every((r) => r.user === null && r.subject))
+  assert.ok((await list('?q=from Owner to Staff')).data.count === 1)
+  assert.equal((await list('?from=2999-01-01')).data.count, 0)
+  assert.equal((await list('?to=2020-01-01')).data.count, 0)
 })

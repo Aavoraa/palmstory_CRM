@@ -173,7 +173,7 @@ function Form({ catalog, settings, quote }) {
           <div className="num flex items-baseline justify-between border-t border-line pt-4"><span className="font-semibold">Total</span><span className="text-2xl font-semibold">{rupees(Math.round(total * 100))}</span></div>
           {err && <Alert>{err.message}</Alert>}
           <button className="btn btn-main" aria-busy={busy}>Check invoice</button>
-          <p className="text-sm text-muted">Not counted in your orders or sales. To count it, <Link className="link" to="/orders/new">enter an offline order</Link> and invoice that.</p>
+          <p className="text-sm text-muted">Counted in the monthly comparison and best sellers, but not listed under Orders. Don’t also enter it as an order, or it counts twice.</p>
         </section>
       </form>
     </>

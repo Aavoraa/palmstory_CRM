@@ -34,7 +34,8 @@ export async function signOut() {
 }
 
 /** Loads a path and reloads it when the path changes (and every `poll` seconds). Old data stays visible meanwhile. */
-export function useLoad(path, { poll } = {}) {
+/** poll: ask again every so many seconds while the page is in view, or while background() is true */
+export function useLoad(path, { poll, background } = {}) {
   const [s, set] = useState({ path: null, data: null, error: null })
   const load = useCallback(() => {
     let live = true
@@ -46,9 +47,9 @@ export function useLoad(path, { poll } = {}) {
   }, [path])
   useEffect(() => {
     let cancel = load()
-    const t = poll && setInterval(() => { if (!document.hidden) { cancel(); cancel = load() } }, poll * 1000)
+    const t = poll && setInterval(() => { if (!document.hidden || background?.()) { cancel(); cancel = load() } }, poll * 1000)
     return () => { cancel(); clearInterval(t) }
-  }, [load, poll])
+  }, [load, poll, background])
   return { data: s.data, error: s.error, stale: s.path !== path, reload: load, setData: (data) => set({ path, data, error: null }) }
 }
 
@@ -85,7 +86,7 @@ export const money = (n) => `${n < 0 ? '−' : ''}₹${Math.abs(n).toLocaleStrin
 /** An amount in paise; shows paise only when there are any */
 export const rupees = (p) => `₹${(p / 100).toLocaleString('en-IN', { minimumFractionDigits: p % 100 ? 2 : 0, maximumFractionDigits: 2 })}`
 const fmt = (o) => { const f = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', ...o }); return (v) => f.format(new Date(v)) }
-const time = fmt({ hour: 'numeric', minute: '2-digit' })
+export const time = fmt({ hour: 'numeric', minute: '2-digit' })
 const dashed = (f) => (v) => f(v).replace(/\D+/g, '-')
 /** DD-MM-YYYY, the same everywhere in the CRM and on paper */
 export const day = dashed(fmt({ day: '2-digit', month: '2-digit', year: 'numeric' }))
