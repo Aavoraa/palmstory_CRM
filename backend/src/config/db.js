@@ -85,6 +85,12 @@ CREATE TABLE IF NOT EXISTS quotations (
   id INTEGER PRIMARY KEY AUTOINCREMENT, number TEXT UNIQUE, client_key TEXT UNIQUE, data TEXT NOT NULL,
   created_by INTEGER REFERENCES users(id), created_at TEXT NOT NULL, updated_at TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1
 );
+-- who changed what, apart from orders, which have order_events; "link" is the page it happened on
+CREATE TABLE IF NOT EXISTS activity (
+  id INTEGER PRIMARY KEY, user_id INTEGER REFERENCES users(id), text TEXT NOT NULL, link TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS activity_time ON activity(created_at);
+CREATE INDEX IF NOT EXISTS events_time ON order_events(created_at);
 -- "day" is the order date in India (UTC+5:30)
 CREATE VIEW IF NOT EXISTS order_view AS
   SELECT o.*, CASE WHEN o.channel = 'website' THEN 'website' ELSE 'offline' END AS source,

@@ -4,6 +4,7 @@
  */
 import { catalog } from './catalog.js'
 import { AppError, bad, text, int, isEmail, phone10, now, today } from './validate.js'
+import { changes, note } from './activity.js'
 
 // name -> code used at the start of a GSTIN
 export const STATES = {
@@ -18,6 +19,10 @@ const BY_PLAIN = Object.fromEntries(Object.keys(STATES).map((s) => [plain(s), s]
 Object.assign(BY_PLAIN, { tn: 'Tamil Nadu', pondicherry: 'Puducherry', orissa: 'Odisha', newdelhi: 'Delhi' })
 const findState = (v) => (Object.hasOwn(BY_PLAIN, plain(v)) ? BY_PLAIN[plain(v)] : '')
 
+const DETAILS = {
+  name: 'business name', company: 'company', address: 'address', state: 'state', phone: 'phone', email: 'email', website: 'website', fssai: 'FSSAI number', gstin: 'GSTIN',
+  bank: 'bank account', note: 'note', rates: 'GST rates',
+}
 const isGstin = (v) => /^\d{2}[A-Z]{5}\d{4}[A-Z][A-Z\d]Z[A-Z\d]$/.test(v)
 const badRate = (v) => !/^\d{1,2}(\.\d{1,2})?$/.test(v) || Number(v) > 40
 const badHsn = (v) => !/^(\d{4}|\d{6}|\d{8})$/.test(v)
@@ -69,7 +74,7 @@ export function invoiceService(db, orders) {
     const s = { ...EMPTY, ...(r && JSON.parse(r.value)) }
     return { ...s, states: Object.keys(STATES), products: PRODUCTS }
   }
-  async function saveSettings(b) {
+  async function saveSettings(b, user) {
     const s = {
       name: text(b.name, 120), address: text(b.address, 400) /* kept, but not printed */, state: text(b.state, 60), phone: text(b.phone, 40), email: text(b.email),
       gstin: gstinText(b.gstin), rates: {}, fssai: text(b.fssai, 20), note: text(b.note, 400), company: text(b.company, 120), website: text(b.website, 80),
@@ -95,7 +100,11 @@ export function invoiceService(db, orders) {
       if (rate || hsn) s.rates[slug] = { rate: rate ? Number(rate) : null, hsn }
     }
     if (Object.keys(fields).length) throw bad('Please check the highlighted fields', fields)
+    const before = await settings()
     await run("INSERT INTO settings VALUES ('invoice', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", JSON.stringify(s))
+    // which details, never the values: the list is read by every owner
+    const what = changes(before, s, DETAILS)
+    if (what) await note(db, user, `Invoice details changed: ${what}`, '/settings')
     return settings()
   }
 
@@ -288,7 +297,10 @@ export function invoiceService(db, orders) {
       if (repeat) return one(repeat.id)
       const { data, number } = await manual(b)
       if (b.quotation_id) data.quotation = await fromQuotation(b.quotation_id)
-      return one((await save(data, { number, clientKey }, user)).id)
+      const made = await save(data, { number, clientKey }, user)
+      const total = `₹${data.order.total.toLocaleString('en-IN')}`
+      await note(db, user, `Invoice ${made.number} created (${data.order.customer}, ${total})${data.quotation ? ` from quotation ${data.quotation.number}` : ''}`, `/invoices/${made.id}`)
+      return one(made.id)
     })
   }
 
@@ -308,6 +320,7 @@ export function invoiceService(db, orders) {
       if (v.order_id) throw new AppError(409, 'Cancel this invoice from its order')
       if (v.cancelled_at) throw new AppError(409, 'This invoice was already cancelled. Reload the page.')
       await run('UPDATE invoices SET cancelled_at = ?, cancelled_by = ? WHERE id = ?', now(), user.id, id)
+      await note(db, user, `Invoice ${v.invoice.number} cancelled`, `/invoices/${id}`)
       return one(id)
     })
   }

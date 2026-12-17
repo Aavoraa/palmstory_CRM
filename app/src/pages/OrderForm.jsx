@@ -54,8 +54,11 @@ function Form({ catalog, order, lead }) {
 
   /* items */
   const product = (slug) => catalog.products.find((p) => p.slug === slug)
-  const price = (slug, variantId, packId) =>
-    String(product(slug).variants.find((v) => v.id === variantId).price + catalog.packaging.find((p) => p.id === packId).price)
+  // null for a size that is no longer sold: the price it was sold at stays
+  const price = (slug, variantId, packId) => {
+    const v = product(slug).variants.find((x) => x.id === variantId)
+    return v ? String(v.price + catalog.packaging.find((p) => p.id === packId).price) : null
+  }
   const addProduct = (slug) => {
     const v = product(slug).variants[0]
     change({ items: [...f.items, { key: ++rowId, slug, variant_id: v.id, pack_id: 'basic', name: product(slug).name, unit_price: price(slug, v.id, 'basic'), qty: '1' }] })
@@ -66,7 +69,7 @@ function Form({ catalog, order, lead }) {
         if (i.key !== key) return i
         const n = { ...i, ...patch }
         // picking another size or box brings back the list price
-        return 'variant_id' in patch || 'pack_id' in patch ? { ...n, unit_price: price(n.slug, n.variant_id, n.pack_id) } : n
+        return 'variant_id' in patch || 'pack_id' in patch ? { ...n, unit_price: price(n.slug, n.variant_id, n.pack_id) ?? n.unit_price } : n
       }),
     })
 
@@ -199,7 +202,7 @@ function Item({ i, product, packaging, onChange, onRemove }) {
       <div className="mt-2 grid grid-cols-2 items-end gap-3 sm:grid-cols-[1fr_1fr_5rem_6rem_6rem]">
         {product ? (
           <>
-            <Field as="select" label="Size" value={i.variant_id} onChange={(e) => onChange({ variant_id: e.target.value })}>{product.variants.map((v) => <option key={v.id} value={v.id}>{v.label}</option>)}</Field>
+            <Field as="select" label="Size" value={i.variant_id} onChange={(e) => onChange({ variant_id: e.target.value })}>{!product.variants.some((v) => v.id === i.variant_id) && <option value={i.variant_id}>{i.variant}</option>}{product.variants.map((v) => <option key={v.id} value={v.id}>{v.label}</option>)}</Field>
             <Field as="select" label="Box" value={i.pack_id} onChange={(e) => onChange({ pack_id: e.target.value })}>{packaging.map((p) => <option key={p.id} value={p.id}>{p.name}{p.price ? ` +₹${p.price}` : ''}</option>)}</Field>
           </>
         ) : <Field label="Size (optional)" className="col-span-2" value={i.variant || ''} onChange={(e) => onChange({ variant: e.target.value })} />}

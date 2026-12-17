@@ -3,13 +3,18 @@ import { Link } from 'react-router-dom'
 import { day, money, shortDay, statusLabel, useLoad } from '../api'
 import { Empty, Loaded, Source } from '../ui'
 import { OrderList } from './Orders'
+import SalesReport from './SalesReport'
 
 export default function Dashboard() {
   const state = useLoad('/dashboard', { poll: 30 })
   return (
     <>
       <h1 className="mb-6">Overview</h1>
-      <Loaded state={state}>{(d) => <Body d={d} />}</Loaded>
+      <div className="grid gap-6">
+        <Loaded state={state}>{(d) => <Body d={d} />}</Loaded>
+        <SalesReport />
+        {state.data?.recent.length > 0 && <Latest rows={state.data.recent} />}
+      </div>
     </>
   )
 }
@@ -62,12 +67,16 @@ function Body({ d }) {
           </ul>
         </section>
       )}
-
-      <section>
-        <div className="mb-3 flex items-baseline justify-between"><h2>Latest orders</h2><Link className="link text-sm" to="/orders">See all</Link></div>
-        <OrderList rows={d.recent} />
-      </section>
     </div>
+  )
+}
+
+function Latest({ rows }) {
+  return (
+    <section>
+      <div className="mb-3 flex items-baseline justify-between"><h2>Latest orders</h2><Link className="link text-sm" to="/orders">See all</Link></div>
+      <OrderList rows={rows} />
+    </section>
   )
 }
 

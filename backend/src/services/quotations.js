@@ -1,5 +1,6 @@
 /* Price quotations. Unlike an invoice, a quotation can be edited or deleted, and GST is added on top of its prices. */
 import { AppError, bad, text, int, isDate, phone10, now } from './validate.js'
+import { changes, note } from './activity.js'
 
 const PAGE = 25
 // The wording of The Palm Story's own quotation form. A new quotation starts with these terms; each can be removed, and others added.
@@ -14,6 +15,10 @@ export const DEFAULTS = {
     'Delivery charges will be extra.',
   ],
 }
+
+const PARTS = { to: 'name', company: 'company', address: 'address', phone: 'mobile number', date: 'date', items: 'products', gst_rate: 'GST', terms: 'terms', contact: 'contact number' }
+const rupees = (paise) => `₹${(paise / 100).toLocaleString('en-IN', { minimumFractionDigits: paise % 100 ? 2 : 0 })}`
+const about = (q) => `${q.to || q.company}, ${rupees(q.total)}`
 
 /** Line amounts are whole rupees; GST and the grand total are in paise */
 export function quoteTotals(items, rate) {
@@ -67,22 +72,29 @@ export function quotationService(db) {
       if (repeat) return detail(repeat.id)
       const { lastInsertRowid: id } = await run('INSERT INTO quotations (client_key, data, created_by, created_at, updated_at) VALUES (?,?,?,?,?)', clientKey, JSON.stringify(parse(b)), user.id, now(), now())
       await run('UPDATE quotations SET number = ? WHERE id = ?', `QT-${1000 + id}`, id)
-      return detail(id)
+      const q = await detail(id)
+      await note(db, user, `Quotation ${q.number} created (${about(q)})`, `/quotations/${id}`)
+      return q
     })
   }
 
-  const update = (id, b) => tx(async () => {
+  const update = (id, b, user) => tx(async () => {
     const old = await detail(id)
     if (b.version !== old.version) throw new AppError(409, 'Someone else changed this quotation while you were editing. Reload it and try again.')
     await run('UPDATE quotations SET data = ?, updated_at = ?, version = version + 1 WHERE id = ?', JSON.stringify(parse(b)), now(), id)
-    return detail(id)
+    const q = await detail(id)
+    const what = changes(old, q, PARTS)
+    const total = q.total === old.total ? '' : `. Total changed from ${rupees(old.total)} to ${rupees(q.total)}`
+    if (what) await note(db, user, `Quotation ${q.number} edited: ${what}${total}`, `/quotations/${id}`)
+    return q
   })
 
-  async function remove(id) {
-    await detail(id)
+  const remove = (id, user) => tx(async () => {
+    const q = await detail(id)
     await run('DELETE FROM quotations WHERE id = ?', id)
+    await note(db, user, `Quotation ${q.number} deleted (${about(q)})`)
     return { ok: true }
-  }
+  })
 
   async function list(q) {
     const s = `%${text(q.q, 80).replace(/[\\%_]/g, '\\$&')}%`

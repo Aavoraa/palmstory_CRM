@@ -17,6 +17,9 @@ import OrderForm from './pages/OrderForm'
 import Customers from './pages/Customers'
 import Customer from './pages/Customer'
 import Settings from './pages/Settings'
+import Format from './pages/Format'
+import Products from './pages/Products'
+import Activity from './pages/Activity'
 
 const router = createBrowserRouter([
   {
@@ -35,9 +38,12 @@ const router = createBrowserRouter([
       { path: 'quotations/new', element: <QuotationForm key="new" /> },
       { path: 'quotations/:id', element: <Quotation /> },
       { path: 'quotations/:id/edit', element: <QuotationForm key="edit" /> },
+      { path: 'products', element: <Products /> },
       { path: 'customers', element: <Customers /> },
       { path: 'customers/:id', element: <Customer /> },
       { path: 'settings', element: <Settings /> },
+      { path: 'format', element: <Format /> },
+      { path: 'activity', element: <Activity /> },
       { path: '*', element: <Empty title="Page not found"><Link className="link" to="/orders">Go to orders</Link></Empty> },
     ],
   },

@@ -1,5 +1,7 @@
 import { resolveLine, websiteTotals, COD_LIMIT } from './catalog.js'
 import { AppError, bad, text, int, oneOf, phone10, isEmail, isDate, now, today } from './validate.js'
+import { note } from './activity.js'
+import { productService } from './products.js'
 
 export const OFFLINE_CHANNELS = ['walk-in', 'phone', 'whatsapp', 'instagram', 'corporate', 'other']
 export const STATUSES = ['new', 'confirmed', 'packed', 'dispatched', 'delivered', 'cancelled']
@@ -18,7 +20,7 @@ const PAYMENT_SQL = {
 
 export function orderService(db) {
   const { get, all, run, tx } = db
-
+  const products = productService(db)
 
   const event = (orderId, userId, t) =>
     run('INSERT INTO order_events (order_id, user_id, text, created_at) VALUES (?,?,?,?)', orderId, userId, t, now())
@@ -125,7 +127,7 @@ export function orderService(db) {
   }
 
   /* ───────── entered or edited by staff ───────── */
-  function parseStaffOrder(b, existing) {
+  function parseStaffOrder(b, findLine, existing) {
     const fields = {}
     const o = {
       channel: existing?.channel === 'website' ? 'website' : oneOf(b.channel, OFFLINE_CHANNELS, 'Choose where the order came from'),
@@ -158,9 +160,9 @@ export function orderService(db) {
       const qty = quantity(i?.qty, 10000)
       const price = int(i.unit_price)
       if (!(price >= 0 && price <= 1e6)) throw bad('Each item needs a price in whole rupees')
-      const line = i.slug ? resolveLine({ slug: i.slug, variantId: i.variant_id, packId: i.pack_id }) : null
+      const line = i.slug ? findLine({ slug: i.slug, variantId: i.variant_id, packId: i.pack_id }) : null
       if (line) return { ...line, unit_price: price, qty }
-      // a custom item, or one since removed from the website, keeps the name it was sold under
+      // a custom item, or one since removed from the list, keeps the name it was sold under
       const name = text(i.name, 120)
       if (!name) throw bad('Each item needs a name')
       return { slug: '', variant_id: '', pack_id: '', name, variant: text(i.variant, 60), packaging: text(i.packaging, 60), unit_price: price, qty }
@@ -180,7 +182,7 @@ export function orderService(db) {
     const find = () => get('SELECT id FROM orders WHERE client_key = ?', clientKey)
     const repeat = await find()
     if (repeat) return detail(repeat.id)
-    const { o, items } = parseStaffOrder(b)
+    const { o, items } = parseStaffOrder(b, await products.finder())
     return tx(async () => {
       const same = await find()
       if (same) return detail(same.id)
@@ -209,7 +211,7 @@ export function orderService(db) {
     const old = await need(id)
     if (['delivered', 'cancelled'].includes(old.status)) throw new AppError(409, 'This order is closed. Move it back to an open status to edit it.')
     if (b.version !== old.version) throw new AppError(409, 'Someone else changed this order while you were editing. Reload it and try again.')
-    const { o, items } = parseStaffOrder(b, old)
+    const { o, items } = parseStaffOrder(b, await products.finder(), old)
     if (o.fulfilment === 'pickup' && old.status === 'dispatched') throw bad('This order is already dispatched, so it can’t become a pickup')
     o.customer_id = await linkCustomer(o, { overwrite: true })
     await run(`UPDATE orders SET ${FIELDS.map((f) => `${f} = ?`).join(', ')} WHERE id = ?`, ...FIELDS.map((f) => o[f]), id)
@@ -329,6 +331,9 @@ export function orderService(db) {
   }
   const newCount = async () => (await get("SELECT COUNT(*) n FROM orders WHERE status = 'new'")).n
 
+  /** The latest website orders, for the new order sound */
+  const newest = () => all("SELECT id, number, customer_name, total FROM orders WHERE channel = 'website' ORDER BY id DESC LIMIT 5")
+
   /* ───────── customers ───────── */
   const CUSTOMER_STATS = `SELECT c.*, COUNT(o.id) orders, COALESCE(SUM(o.total), 0) spent, MAX(o.placed_at) last_order
     FROM customers c LEFT JOIN orders o ON o.customer_id = c.id AND o.status != 'cancelled'`
@@ -348,11 +353,14 @@ export function orderService(db) {
     if (!c) throw new AppError(404, 'Customer not found')
     return { ...c, history: await all('SELECT * FROM order_view WHERE customer_id = ? ORDER BY placed_at DESC', id) }
   }
-  async function saveCustomerNotes(id, b) {
-    await customer(id)
-    await run('UPDATE customers SET notes = ? WHERE id = ?', text(b.notes, 2000), id)
+  async function saveCustomerNotes(id, b, user) {
+    const c = await customer(id), notes = text(b.notes, 2000)
+    if (notes !== c.notes) {
+      await run('UPDATE customers SET notes = ? WHERE id = ?', notes, id)
+      await note(db, user, `Notes changed for customer ${c.name}`, `/customers/${id}`)
+    }
     return customer(id)
   }
 
-  return { placeWebsiteOrder, createOffline, update, setStatus, addPayment, addNote, detail, list, csv, dashboard, newCount, customers, customer, saveCustomerNotes }
+  return { placeWebsiteOrder, createOffline, update, setStatus, addPayment, addNote, detail, list, csv, dashboard, newCount, newest, customers, customer, saveCustomerNotes }
 }

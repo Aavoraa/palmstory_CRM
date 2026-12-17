@@ -4,6 +4,9 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft, FileText, Pencil, Printer } from 'lucide-react'
 import { api, day, dayTime, rupees, useLoad, usePrintTitle } from '../api'
 import { Alert, Dialog, Loaded, useToast } from '../ui'
+import { Sheet, Signature, TableHead, WithFormat } from '../Sheet'
+import { wording } from '../paperFormat'
+import { WordPaper, quoteValues } from '../WordPaper'
 
 export default function Quotation() {
   const { id } = useParams()
@@ -58,18 +61,16 @@ function Body({ q }) {
 
 const Heading = ({ children }) => <h3 className="q-heading">{children}</h3>
 
-/** Follows The Palm Story's own quotation form (The_Palm_Story_Quotation.docx) */
-export function QuotePaper({ q }) {
+const QuotePaper = ({ q }) => <WithFormat>{(format) => (format.layouts.quotation ? <WordPaper paper="quotation" layout={format.layouts.quotation} values={quoteValues(q)} /> : <QuoteSheet q={q} format={format} />)}</WithFormat>
+
+/** Follows The Palm Story's own quotation form (The_Palm_Story_Quotation.docx) unless changed on the Format page */
+export function QuoteSheet({ q, format }) {
+  const t = wording(format, 'quotation'), { show } = format.quotation
   const customer = [['To', q.to], ['Company', q.company], ['Address', q.address], ['Contact Number', q.phone && `+91 ${q.phone}`]]
   const totals = [q.items.length > 1 && ['Subtotal', q.subtotal * 100], q.gst_rate > 0 && [`GST (${q.gst_rate}%)`, q.gst], ['GRAND TOTAL', q.total]].filter(Boolean)
   return (
-    <div className="quote">
-      <div className="flex items-center justify-between">
-        <img src="/quotation-logo.jpg" alt="The Palm Story" className="w-36" />
-        <p className="q-title">PRICE QUOTATION</p>
-      </div>
-
-      <Heading>CUSTOMER DETAILS</Heading>
+    <Sheet format={format} title={t.title} showLogo={show.logo} alt="The Palm Story">
+      <Heading>{t.customer}</Heading>
       <div className="flex justify-between gap-8 px-2.5 py-2">
         <dl className="grid grid-cols-[auto_auto_1fr] gap-x-2 gap-y-1.5">
           {customer.map(([l, v]) => <div key={l} className="contents"><dt className="font-bold">{l}</dt><span className="font-bold">:</span><dd className="whitespace-pre-line">{v}</dd></div>)}
@@ -77,10 +78,10 @@ export function QuotePaper({ q }) {
         <p className="shrink-0"><b>Date:</b> {day(q.date)}</p>
       </div>
 
-      <Heading>PRODUCT DETAILS</Heading>
+      <Heading>{t.products}</Heading>
       <table className="q-table num">
         <colgroup><col style={{ width: '7%' }} /><col style={{ width: '35%' }} /><col style={{ width: '14%' }} /><col style={{ width: '14%' }} /><col style={{ width: '14%' }} /><col style={{ width: '16%' }} /></colgroup>
-        <thead><tr><th>S. No.</th><th>Sweet / Product Name</th><th>Rate Per Box</th><th>Quantity (kg)</th><th>Unit (Boxes)</th><th>Amount (₹)</th></tr></thead>
+        <TableHead words={t} standard={format.standard.quotation.text} font={format.font} />
         <tbody>
           {q.items.map((i, n) => (
             <tr key={n}><td className="text-center font-bold">{n + 1}</td><td className="font-bold">{i.name}</td><td className="text-center">Rs.{i.unit_price.toLocaleString('en-IN')}</td><td className="text-center">{i.unit}</td><td className="text-center">{i.qty.toLocaleString('en-IN', { maximumFractionDigits: 3 })}</td><td className="text-right">{i.amount.toLocaleString('en-IN')}</td></tr>
@@ -89,17 +90,18 @@ export function QuotePaper({ q }) {
         </tbody>
       </table>
 
-      {q.terms.length > 0 && (
+      {show.terms && q.terms.length > 0 && (
         <div className="break-inside-avoid">
-          <Heading>TERMS &amp; CONDITIONS</Heading>
+          <Heading>{t.terms}</Heading>
           <ol className="q-terms">{q.terms.map((t, n) => <li key={n}>{t}</li>)}</ol>
         </div>
       )}
       <div className="break-inside-avoid">
-        <h3 className="q-heading tracking-[.3em]!">FOR THE PALM STORY</h3>
-        {q.contact && <p className="px-2.5 py-3 font-bold">Contact Number : {q.contact}</p>}
-        <p className="q-thanks">THANK YOU FOR CHOOSING US</p>
+        {show.closing && <h3 className="q-heading tracking-[.3em]!">{t.closing}</h3>}
+        {show.contact && q.contact && <p className="px-2.5 py-3 font-bold">Contact Number : {q.contact}</p>}
+        {show.signature && <Signature>{t.signature}</Signature>}
+        {show.thanks && <p className="q-thanks">{t.thanks}</p>}
       </div>
-    </div>
+    </Sheet>
   )
 }

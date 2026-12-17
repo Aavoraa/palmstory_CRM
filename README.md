@@ -21,7 +21,7 @@ Then:
 npm start
 ```
 
-Open http://localhost:4000. The very first time, the server window prints a **setup code** for creating the owner login. Add your team under Settings.
+Open http://localhost:4000. The very first time, the server window prints a **setup code** for creating the owner login. Add your team under Settings; the **Activity list** there shows owners who changed what, and when.
 
 While changing the screens, also run `npm --prefix app run dev` and open http://localhost:5174.
 
@@ -37,6 +37,8 @@ Restart the CRM, then commit `catalog.json`. This expects the website project in
 
 Products sold only through the CRM, not on the website, go in `backend/crm-products.json`. Website products listed there under `hidden` are left out of the CRM's product lists, but website orders for them still work. Syncing leaves that file alone.
 
+Those files are only the starting list for the team’s own orders, quotations and invoices. The owner changes it under **Products** in the menu; after the first change there, the list is kept in the database. It never changes the website or the prices website orders are checked against.
+
 ## Leads from Google Sheets
 
 **Switched off.** The menu item, pages, Settings section and automatic reading are disconnected; the code and saved leads are kept.
@@ -51,11 +53,17 @@ Reads the Google Sheet that Meta (Facebook and Instagram) lead forms fill, throu
 
 **Quotations** in the menu makes price quotations in the format of The Palm Story's Word form. They can be edited or deleted at any time and are not counted as sales. **Create invoice** on a quotation opens the invoice form filled in from it; a quotation can have one active invoice. GST is added on top of the prices, unlike on invoices, where prices already include it.
 
+## Format of quotations and invoices
+
+The owner changes the logo, colours, lettering, wording and which parts are shown under **Settings → Change format**, with a preview. It applies to every quotation and invoice, old ones too; their names, items and amounts never change. **Standard format** there brings back the look of The Palm Story's Word forms.
+
+Instead, the owner can upload a Word sample (`.docx`) there for the invoice, the quotation or both. The CRM finds where each detail belongs, puts marks such as `{number}` there (`app/src/wordLayout.js`), and uses the file as the layout, on screen and in print.
+
 ## Invoices
 
 Printed in the format of The Palm Story's Word tax invoice. The company line, website, bank account and GSTIN come from **Settings**. With a GSTIN, the GST is taken out of the prices and shown on its own lines.
 
-Open **Invoices** in the menu (or any order) and choose **Create invoice**, then print it or save it as a PDF. **New invoice** there makes one by hand, without an order; it isn’t counted in orders or sales.
+Open **Invoices** in the menu (or any order) and choose **Create invoice**, then print it or save it as a PDF. **New invoice** there makes one by hand, without an order; it isn’t listed under Orders, but counts in the monthly comparison and best sellers on the Overview.
 
 - Numbers run in order and restart each April, e.g. `INV/2627/0001`. You can type your own instead; the next one carries on from it (`PS-101`, then `PS-102`). A number can’t be used twice.
 - An invoice never changes once created. To correct one, cancel it and create another; its number is not reused.

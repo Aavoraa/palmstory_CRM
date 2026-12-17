@@ -1,6 +1,7 @@
 import { randomBytes, scrypt as scryptCb, timingSafeEqual, createHash } from 'node:crypto'
 import { promisify } from 'node:util'
 import { AppError, bad, text, isEmail, oneOf, now } from './validate.js'
+import { note } from './activity.js'
 
 const scrypt = promisify(scryptCb)
 const DAYS = 14
@@ -20,6 +21,7 @@ const checkPassword = (v) => {
   if (typeof v !== 'string' || v.length < 10 || v.length > 200) throw bad('Use a password of at least 10 characters', { password: 'Use at least 10 characters' })
   return v
 }
+const ROLES = { owner: 'Owner', staff: 'Staff' }
 const publicUser = ({ id, name, email, role, active }) => ({ id, name, email, role, active: !!active })
 
 export function authService(db, setupCode) {
@@ -44,6 +46,10 @@ export function authService(db, setupCode) {
       return (await run('INSERT INTO users (name, email, password_hash, role, created_at) VALUES (?,?,?,?,?)', name, email, h, role, now())).lastInsertRowid
     })
   }
+  /** Inside a transaction: two owners removing each other at once must not leave nobody */
+  const stillOwner = async (me) => {
+    if (!(await get("SELECT id FROM users WHERE id = ? AND active = 1 AND role = 'owner'", me.id))) throw new AppError(403, 'Only the owner can manage the team')
+  }
   return {
     needsSetup, days: DAYS, publicUser,
     async setup(b) {
@@ -60,29 +66,49 @@ export function authService(db, setupCode) {
     userFor: async (token) => token && get('SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ? AND u.active = 1', sha(token), now()),
     logout: async (token) => token && run('DELETE FROM sessions WHERE token_hash = ?', sha(token)),
     listUsers: async () => (await all('SELECT * FROM users WHERE active != ? ORDER BY active DESC, name', DELETED)).map(publicUser),
-    createUser: async (b) => { await addUser(b, oneOf(b.role, ['owner', 'staff'], 'Choose a role')) },
+    async createUser(b, me) {
+      const role = oneOf(b.role, Object.keys(ROLES), 'Choose a role')
+      await addUser(b, role)
+      await note(db, me, `${text(b.name, 80)} added to the team as ${ROLES[role]}`, '/settings')
+    },
     async updateUser(id, b, me) {
-      const u = await get('SELECT * FROM users WHERE id = ? AND active != ?', id, DELETED)
-      if (!u) throw new AppError(404, 'Person not found')
-      if (u.id === me.id) throw bad('You can’t change your own access')
-      if (b.password !== undefined) await run('UPDATE users SET password_hash = ? WHERE id = ?', await hash(checkPassword(b.password)), id)
-      if (typeof b.active === 'boolean') await run('UPDATE users SET active = ? WHERE id = ?', b.active ? 1 : 0, id)
-      await run('DELETE FROM sessions WHERE user_id = ?', id)
+      const password = b.password === undefined ? null : await hash(checkPassword(b.password))
+      const role = b.role === undefined ? null : oneOf(b.role, Object.keys(ROLES), 'Choose a role')
+      await tx(async () => {
+        const u = await get('SELECT * FROM users WHERE id = ? AND active != ?', id, DELETED)
+        if (!u) throw new AppError(404, 'Person not found')
+        if (u.id === me.id) throw bad('You can’t change your own access')
+        await stillOwner(me)
+        if (password) {
+          await run('UPDATE users SET password_hash = ? WHERE id = ?', password, id)
+          await note(db, me, `New password set for ${u.name}`, '/settings')
+        }
+        if (typeof b.active === 'boolean' && b.active !== !!u.active) {
+          await run('UPDATE users SET active = ? WHERE id = ?', b.active ? 1 : 0, id)
+          await note(db, me, `Access turned ${b.active ? 'on' : 'off'} for ${u.name}`, '/settings')
+        }
+        if (role && role !== u.role) {
+          await run('UPDATE users SET role = ? WHERE id = ?', role, id)
+          await note(db, me, `${u.name} changed from ${ROLES[u.role]} to ${ROLES[role]}`, '/settings')
+        }
+        await run('DELETE FROM sessions WHERE user_id = ?', id) // they sign in again, with the new password or role
+      })
     },
     deleteUser: (id, me) => tx(async () => {
-      const u = await get('SELECT id FROM users WHERE id = ? AND active != ?', id, DELETED)
+      const u = await get('SELECT id, name FROM users WHERE id = ? AND active != ?', id, DELETED)
       if (!u) throw new AppError(404, 'This person was already deleted')
       if (u.id === me.id) throw bad('You can’t delete your own login')
-      // two owners deleting each other at once must not leave nobody
-      if (!(await get("SELECT id FROM users WHERE id = ? AND active = 1 AND role = 'owner'", me.id))) throw new AppError(403, 'Only the owner can manage the team')
+      await stillOwner(me)
       // the email becomes free to use again
       await run("UPDATE users SET active = ?, email = ?, password_hash = '' WHERE id = ?", DELETED, `deleted-${id}`, id)
+      await note(db, me, `${u.name} deleted from the team`, '/settings')
       await run('DELETE FROM sessions WHERE user_id = ?', id)
     }),
     async changePassword(b, me) {
       if (!(await verify(String(b.current ?? '').slice(0, 200), me.password_hash))) throw bad('Current password is incorrect', { current: 'Current password is incorrect' })
       await run('UPDATE users SET password_hash = ? WHERE id = ?', await hash(checkPassword(b.password)), me.id)
       await run('DELETE FROM sessions WHERE user_id = ?', me.id)
+      await note(db, me, 'Changed their own password', '/settings')
       return startSession(me.id)
     },
   }

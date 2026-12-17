@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation, Link, ScrollRestoration } from 'react-router-dom'
-import { LayoutDashboard, ShoppingBag, Users, Settings as Cog, FileText, ScrollText, Plus, LogOut } from 'lucide-react'
+import { LayoutDashboard, Package, ShoppingBag, Users, Settings as Cog, FileText, ScrollText, Plus, LogOut } from 'lucide-react'
 import { api, signOut, useLatestVersion, useLoad } from './api'
 import { Alert, useToast } from './ui'
 import Login from './pages/Login'
+import OrderAlert from './OrderAlert'
+import { FormatContext } from './Sheet'
+import { shopHours, unlockSound } from './orderSound'
 
-const NAV = [['/', 'Overview', LayoutDashboard], ['/orders', 'Orders', ShoppingBag], ['/quotations', 'Quotations', ScrollText], ['/invoices', 'Invoices', FileText], ['/customers', 'Customers', Users], ['/settings', 'Settings', Cog]]
+const NAV = [['/', 'Overview', LayoutDashboard], ['/orders', 'Orders', ShoppingBag], ['/quotations', 'Quotations', ScrollText], ['/invoices', 'Invoices', FileText], ['/customers', 'Customers', Users], ['/products', 'Products', Package], ['/settings', 'Settings', Cog]]
 
 export default function App() {
   const [session, setSession] = useState(null)
@@ -25,16 +28,23 @@ export default function App() {
 }
 
 function Shell({ user }) {
+  const nav = NAV.filter(([to]) => to !== '/products' || user.role === 'owner')
   const { pathname } = useLocation()
   useLatestVersion(pathname)
   const toast = useToast()
   const leave = async () => { if (!(await signOut())) toast('Couldn’t sign out. Check your connection and try again.') }
-  const { data, reload } = useLoad('/new-count', { poll: 30 })
+  const { data, reload } = useLoad('/new-count', { poll: 30, background: shopHours })
   useEffect(() => reload(), [pathname, reload])
+  const format = useLoad('/paper-format')
+  const { reload: reloadFormat } = format
+  useEffect(() => { if (/invoice|quotation/.test(pathname)) return reloadFormat() }, [pathname, reloadFormat]) // may have been changed on another device
   useEffect(() => {
+    const back = () => { if (!document.hidden) reload() }
     window.addEventListener('data-changed', reload)
-    return () => window.removeEventListener('data-changed', reload)
+    document.addEventListener('visibilitychange', back)
+    return () => { window.removeEventListener('data-changed', reload); document.removeEventListener('visibilitychange', back) }
   }, [reload])
+  useEffect(unlockSound, [])
   const count = data?.count || 0
   useEffect(() => { document.title = `${count ? `(${count}) ` : ''}The Palm Story orders` }, [count])
 
@@ -51,7 +61,7 @@ function Shell({ user }) {
         </div>
         <Link to="/orders/new" className="btn mb-5 border-transparent! bg-[#F3C77B]! text-espresso hover:bg-[#f7d799]!"><Plus size={17} /> New offline order</Link>
         <nav className="grid gap-1" aria-label="Main">
-          {NAV.map(([to, label, Icon]) => (
+          {nav.map(([to, label, Icon]) => (
             <NavLink key={to} to={to} end={to === '/'} className={({ isActive }) => `flex items-center gap-3 rounded-lg px-3 py-2.5 font-medium ${isActive ? 'bg-white/12 text-white' : 'hover:bg-white/6'}`}>
               <Icon size={18} /> <span className="flex-1">{label}</span>{badgeFor(to)}
             </NavLink>
@@ -72,18 +82,19 @@ function Shell({ user }) {
       </aside>
 
       <main className="screen mx-auto max-w-6xl px-4 pt-6 pb-28 sm:px-6 lg:px-8 lg:pt-8 lg:pb-12">
-        <Outlet context={user} />
+        <FormatContext value={format}><Outlet context={user} /></FormatContext>
       </main>
       <ScrollRestoration />
 
-      <nav className="screen fixed inset-x-0 bottom-0 z-40 grid grid-cols-6 border-t border-line bg-white lg:hidden" aria-label="Main">
-        {NAV.map(([to, label, Icon]) => (
-          <NavLink key={to} to={to} end={to === '/'} className={({ isActive }) => `relative grid justify-items-center gap-0.5 py-2 text-[11px] font-medium ${isActive ? 'text-cocoa' : 'text-muted'}`}>
+      <nav className="screen fixed inset-x-0 bottom-0 z-40 grid auto-cols-fr grid-flow-col border-t border-line bg-white lg:hidden" aria-label="Main">
+        {nav.map(([to, label, Icon]) => (
+          <NavLink key={to} to={to} end={to === '/'} className={({ isActive }) => `relative grid justify-items-center gap-0.5 py-2 ${nav.length > 6 ? 'text-[10px]' : 'text-[11px]'} font-medium ${isActive ? 'text-cocoa' : 'text-muted'}`}>
             <Icon size={21} />{label === 'Quotations' ? 'Quotes' : label}
             {badgeFor(to) && <span className="absolute top-0.5 left-[calc(50%+6px)]">{badgeFor(to)}</span>}
           </NavLink>
         ))}
       </nav>
+      <OrderAlert newest={data?.newest} />
       <div id="print" />
     </div>
   )
