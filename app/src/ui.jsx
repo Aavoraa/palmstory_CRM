@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from 'react'
+import { useBlocker } from 'react-router-dom'
 import { X } from 'lucide-react'
 import { LEAD_STATUS, paymentState, statusLabel } from './api'
 
@@ -61,6 +62,28 @@ export function Dialog({ title, onClose, children }) {
       </div>
       {children}
     </dialog>
+  )
+}
+
+/** Asks before leaving a half-filled form. Set leaving.current to true once it is saved. */
+export function LeaveGuard({ dirty, leaving, title }) {
+  const blocker = useBlocker(() => dirty && !leaving.current)
+  useEffect(() => {
+    if (!dirty) return
+    // closing the tab or reloading: browsers only allow their own message here
+    const warn = (e) => e.preventDefault()
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [dirty])
+  if (blocker.state !== 'blocked') return null
+  return (
+    <Dialog title={title} onClose={() => blocker.reset()}>
+      <p className="mb-4 text-muted">What you typed here will be lost.</p>
+      <div className="grid grid-cols-2 gap-2">
+        <button type="button" className="btn" onClick={() => blocker.reset()}>Stay here</button>
+        <button type="button" className="btn btn-bad" onClick={() => blocker.proceed()}>Leave</button>
+      </div>
+    </Dialog>
   )
 }
 

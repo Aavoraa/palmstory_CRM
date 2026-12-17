@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { useBlocker, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Plus, Trash2 } from 'lucide-react'
 import { api, CHANNELS, METHODS, day, digits, money, todayIndia, useLoad } from '../api'
-import { Alert, Choices, Field, Loaded, useToast } from '../ui'
+import { Alert, Choices, Field, LeaveGuard, Loaded, useToast } from '../ui'
 
 /** Enter an offline order, or edit any order */
 export default function OrderForm() {
@@ -52,20 +52,6 @@ function Form({ catalog, order, lead }) {
   const change = (patch) => { setDirty(true); setF((x) => ({ ...x, ...patch })) }
   const bind = (k, clean = (v) => v) => ({ value: f[k], onChange: (e) => change({ [k]: clean(e.target.value) }), error: err?.fields?.[k] })
 
-  /* don't lose a half-typed order */
-  const blocker = useBlocker(() => dirty && !leaving.current)
-  useEffect(() => {
-    if (blocker.state !== 'blocked') return
-    if (window.confirm('Leave without saving this order?')) blocker.proceed()
-    else blocker.reset()
-  }, [blocker])
-  useEffect(() => {
-    if (!dirty) return
-    const warn = (e) => e.preventDefault()
-    window.addEventListener('beforeunload', warn)
-    return () => window.removeEventListener('beforeunload', warn)
-  }, [dirty])
-
   /* items */
   const product = (slug) => catalog.products.find((p) => p.slug === slug)
   const price = (slug, variantId, packId) =>
@@ -114,6 +100,7 @@ function Form({ catalog, order, lead }) {
 
   return (
     <form ref={formRef} onSubmit={submit} noValidate className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <LeaveGuard dirty={dirty} leaving={leaving} title="Leave without saving this order?" />
       <div className="grid min-w-0 gap-6">
         <section className="panel grid gap-5 p-5">
           {order?.channel === 'website'
