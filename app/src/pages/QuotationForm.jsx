@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
-import { Link, useBlocker, useNavigate, useParams } from 'react-router-dom'
+import { useRef, useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft, Plus, Trash2 } from 'lucide-react'
 import { api, digits, money, rupees, todayIndia, useLoad } from '../api'
-import { Alert, Field, Loaded, useToast } from '../ui'
+import { Alert, Field, LeaveGuard, Loaded, useToast } from '../ui'
 import { KnownCustomers } from './OrderForm'
 
 /** Make a quotation, or edit one */
@@ -43,20 +43,6 @@ function Form({ catalog, q }) {
   const change = (patch) => { setDirty(true); setF((x) => ({ ...x, ...patch })) }
   const bind = (k, clean = (v) => v) => ({ value: f[k], onChange: (e) => change({ [k]: clean(e.target.value) }), error: err?.fields?.[k] })
 
-  /* don't lose a half-typed quotation */
-  const blocker = useBlocker(() => dirty && !leaving.current)
-  useEffect(() => {
-    if (blocker.state !== 'blocked') return
-    if (window.confirm('Leave without saving this quotation?')) blocker.proceed()
-    else blocker.reset()
-  }, [blocker])
-  useEffect(() => {
-    if (!dirty) return
-    const warn = (e) => e.preventDefault()
-    window.addEventListener('beforeunload', warn)
-    return () => window.removeEventListener('beforeunload', warn)
-  }, [dirty])
-
   const addProduct = (value) => {
     const [slug, variantId] = value.split('|')
     const p = catalog.products.find((x) => x.slug === slug)
@@ -88,6 +74,7 @@ function Form({ catalog, q }) {
 
   return (
     <form ref={formRef} onSubmit={submit} noValidate className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <LeaveGuard dirty={dirty} leaving={leaving} title="Leave without saving this quotation?" />
       <datalist id="quote-sizes">{SIZES.map((u) => <option key={u} value={u} />)}</datalist>
       <div className="grid min-w-0 gap-6">
         <section className="panel grid gap-4 p-5 sm:grid-cols-2">

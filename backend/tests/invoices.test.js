@@ -174,6 +174,18 @@ test('an invoice can be typed by hand, without an order', async () => {
   assert.equal((await call('POST', `/invoices/${a.data.id}/cancel`)).status, 409)
   assert.equal((await call('GET', '/invoices/99999')).status, 404)
 })
+test('name and company are kept apart, and either is enough', async () => {
+  const b = (o) => ({ clientKey: crypto.randomUUID(), state: 'Tamil Nadu', items: [{ name: 'Laddu', unit_price: 10, qty: 1 }], ...o })
+  const a = (await call('POST', '/invoices', b({ name: 'Ravi', company: 'Ravi Stores Madurai' }))).data.invoice
+  assert.deepEqual([a.buyer.name, a.buyer.company], ['Ravi', 'Ravi Stores Madurai'])
+  assert.equal((await call('GET', '/invoices?q=Stores Madurai')).data.rows[0].name, 'Ravi')
+  const c = (await call('POST', '/invoices', b({ company: 'Only Company Ltd' }))).data.invoice
+  assert.equal((await call('GET', '/invoices?q=Only Company')).data.rows[0].name, 'Only Company Ltd')
+  await call('POST', `/invoices/${(await call('GET', `/invoices?q=${c.number}`)).data.rows[0].key}/cancel`)
+  assert.ok((await call('POST', '/invoices', b({}))).data.fields.name)
+  const o = await order()
+  assert.equal((await call('POST', `/orders/${o.id}/invoice`, { total: o.total, buyer_company: 'Arun Traders' })).data.invoice.buyer.company, 'Arun Traders')
+})
 test('an invoice number can be typed in, and the next one carries on from it', async () => {
   await call('PUT', '/invoice-settings', details)
   const make = (number) => call('POST', '/invoices', { clientKey: crypto.randomUUID(), name: 'Arun', state: 'Tamil Nadu', number, items: [{ name: 'Karupatti', unit_price: 10, qty: 1 }] })

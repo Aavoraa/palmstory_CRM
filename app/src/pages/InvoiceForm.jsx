@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
-import { Link, useBlocker, useNavigate, useSearchParams } from 'react-router-dom'
+import { useRef, useState } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, Plus, Trash2 } from 'lucide-react'
 import { api, digits, money, rupees, useLoad } from '../api'
-import { Alert, Choices, Field, Loaded, useToast } from '../ui'
+import { Alert, Choices, Field, LeaveGuard, Loaded, useToast } from '../ui'
 import { Paper } from './Invoice'
 import { KnownCustomers } from './OrderForm'
 
@@ -38,8 +38,8 @@ function Form({ catalog, settings, quote }) {
   const toast = useToast()
   const taxed = !!settings.gstin
   const blankItem = () => ({ key: ++rowId, name: '', unit_price: '', qty: '1', size: '' })
-  const [f, setF] = useState(() => ({ number: settings.next_number, name: '', phone: '', email: '', gstin: '', address: '', state: settings.state, items: [blankItem()], discount: '', shipping: '', gst_rate: '', gst_on_top: true, ...(quote && {
-    name: [quote.to, quote.company].filter(Boolean).join(', '), phone: quote.phone, address: quote.address, gst_rate: quote.gst_rate ? String(quote.gst_rate) : '',
+  const [f, setF] = useState(() => ({ number: settings.next_number, name: '', company: '', phone: '', email: '', gstin: '', address: '', state: settings.state, items: [blankItem()], discount: '', shipping: '', gst_rate: '', gst_on_top: true, ...(quote && {
+    name: quote.to, company: quote.company, phone: quote.phone, address: quote.address, gst_rate: quote.gst_rate ? String(quote.gst_rate) : '',
     state: settings.states.find((s) => quote.address.toLowerCase().includes(s.toLowerCase())) || settings.state,
     items: quote.items.map((i) => ({ ...blankItem(), name: i.name, size: i.unit, qty: String(i.qty), unit_price: String(i.unit_price) })),
   }) }))
@@ -54,20 +54,6 @@ function Form({ catalog, settings, quote }) {
   const change = (patch) => { setDirty(true); setF((x) => ({ ...x, ...patch })) }
   const bind = (k, clean = (v) => v) => ({ value: f[k], onChange: (e) => change({ [k]: clean(e.target.value) }), error: err?.fields?.[k] })
   const setItem = (key, patch) => change({ items: f.items.map((i) => (i.key === key ? { ...i, ...patch } : i)) })
-
-  /* don't lose a half-typed invoice */
-  const blocker = useBlocker(() => dirty && !leaving.current)
-  useEffect(() => {
-    if (blocker.state !== 'blocked') return
-    if (window.confirm('Leave without creating this invoice?')) blocker.proceed()
-    else blocker.reset()
-  }, [blocker])
-  useEffect(() => {
-    if (!dirty) return
-    const warn = (e) => e.preventDefault()
-    window.addEventListener('beforeunload', warn)
-    return () => window.removeEventListener('beforeunload', warn)
-  }, [dirty])
 
   const addProduct = (value) => {
     const [slug, variantId] = value.split('|')
@@ -109,6 +95,7 @@ function Form({ catalog, settings, quote }) {
   if (preview) {
     return (
       <>
+        <LeaveGuard dirty={dirty} leaving={leaving} title="Leave without creating this invoice?" />
         <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
           <div><h1>Check the invoice</h1><p className="mt-1 text-sm text-muted">It can’t be edited once created, only cancelled.</p></div>
           <div className="flex flex-wrap gap-2">
@@ -123,6 +110,7 @@ function Form({ catalog, settings, quote }) {
   }
   return (
     <>
+      <LeaveGuard dirty={dirty} leaving={leaving} title="Leave without creating this invoice?" />
       <h1 className={quote ? '' : 'mb-6'}>New invoice</h1>
       {quote && <p className="mt-1 mb-6 text-sm text-muted">Filled in from quotation {quote.number}. Check the state and change anything you need; the quotation stays as it is.</p>}
       <form ref={formRef} onSubmit={check} noValidate className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
@@ -131,6 +119,7 @@ function Form({ catalog, settings, quote }) {
             <Field label="Invoice number" autoComplete="off" maxLength={16} hint="Change it to use your own. The next one carries on from here." {...bind('number', (v) => v.toUpperCase())} />
             <h2 className="sm:col-span-2">Bill to</h2>
             <Field label="Name" autoComplete="off" {...bind('name')} />
+            <Field label="Company (optional)" autoComplete="off" {...bind('company')} />
             <Field label="Mobile number (optional)" type="tel" autoComplete="off" {...bind('phone')} />
             <KnownCustomers phone={f.phone} name={f.name} onPick={(c) => change({
               name: c.name, phone: c.phone, email: c.email, address: [c.address, c.apartment, [c.city, c.pin].filter(Boolean).join(' ')].filter(Boolean).join('\n'),

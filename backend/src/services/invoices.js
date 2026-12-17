@@ -192,7 +192,7 @@ export function invoiceService(db, orders) {
       const chosen = await chosenNumber(b.number, fields)
       if (gstin && !isGstin(gstin)) fields.buyer_gstin = 'Enter a valid 15-character GSTIN'
       if (Object.keys(fields).length) throw bad('Please check the highlighted fields', fields)
-      const buyer = { name: text(b.buyer_name, 120) || v.preview.order.customer, gstin }
+      const buyer = { name: text(b.buyer_name, 120) || v.preview.order.customer, company: text(b.buyer_company, 120), gstin }
       const { number } = await save({ ...v.preview, buyer }, { number: chosen, orderId }, user)
       await event(orderId, user.id, `Invoice ${number} created`)
       return forOrder(orderId)
@@ -215,9 +215,9 @@ export function invoiceService(db, orders) {
     const { seller } = await sellerNow()
     const fields = {}
     const number = await chosenNumber(b.number, fields)
-    const buyer = { name: text(b.name, 120), gstin: gstinText(b.gstin) }
+    const buyer = { name: text(b.name, 120), company: text(b.company, 120), gstin: gstinText(b.gstin) }
     const phone = phone10(b.phone), email = text(b.email), state = text(b.state, 60)
-    if (!buyer.name) fields.name = 'Enter the customer’s name'
+    if (!buyer.name && !buyer.company) fields.name = 'Enter a name or a company'
     if (buyer.gstin && !isGstin(buyer.gstin)) fields.gstin = 'Enter a valid 15-character GSTIN'
     if (text(b.phone) && !phone) fields.phone = 'Enter a 10-digit mobile number'
     if (email && !isEmail(email)) fields.email = 'Enter a valid email'
@@ -260,7 +260,7 @@ export function invoiceService(db, orders) {
 
     const address = text(b.address, 400).split('\n').map((l) => l.trim()).filter(Boolean)
     const order = {
-      number: '', placed_at: '', customer: buyer.name, phone, email, fulfilment: 'manual',
+      number: '', placed_at: '', customer: buyer.name || buyer.company, phone, email, fulfilment: 'manual',
       address: address.some((l) => plain(l).includes(plain(state))) ? address : [...address, state], state, items, subtotal, discount, promo: '', shipping, total,
     }
     const data = { seller, order, gst: hasGst ? gst : null, tax: taxed ? { place: state, sameState, rates, ...(onTop && { onTop }) } : null, buyer, paid }
@@ -315,14 +315,14 @@ export function invoiceService(db, orders) {
   /** view "created": every invoice, cancelled ones too. "todo": orders still without one. Otherwise both. */
   async function list(q) {
     const view = ['created', 'todo'].includes(q.view) ? q.view : 'all'
-    const created = `SELECT i.id AS key, i.order_id, o.number AS order_number, i.number, json_extract(i.data, '$.buyer.name') AS name, json_extract(i.data, '$.order.phone') AS phone,
+    const created = `SELECT i.id AS key, i.order_id, o.number AS order_number, i.number, COALESCE(NULLIF(json_extract(i.data, '$.buyer.name'), ''), json_extract(i.data, '$.buyer.company')) AS name, json_extract(i.data, '$.buyer.company') AS company, json_extract(i.data, '$.order.phone') AS phone,
           i.created_at AS date, CAST(json_extract(i.data, '$.order.total') AS NUMERIC) AS total, CASE WHEN i.cancelled_at != '' THEN 1 ELSE 0 END AS cancelled FROM invoices i LEFT JOIN orders o ON o.id = i.order_id`
-    const todo = `SELECT id AS key, id AS order_id, number AS order_number, NULL AS number, customer_name AS name, phone, placed_at AS date, total, 0 AS cancelled FROM orders o
+    const todo = `SELECT id AS key, id AS order_id, number AS order_number, NULL AS number, customer_name AS name, '' AS company, phone, placed_at AS date, total, 0 AS cancelled FROM orders o
           WHERE status != 'cancelled' AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.order_id = o.id AND i.cancelled_at = '')`
     const from = `(${{ created, todo }[view] || `${created} UNION ALL ${todo}`})`
     const s = `%${text(q.q, 80).replace(/[\\%_]/g, '\\$&')}%`
-    const where = ["COALESCE(order_number, '')", "COALESCE(number, '')", 'name', 'phone'].map((c) => `${c} LIKE ? ESCAPE '\\'`).join(' OR ')
-    const p = [s, s, s, s]
+    const where = ["COALESCE(order_number, '')", "COALESCE(number, '')", 'name', "COALESCE(company, '')", 'phone'].map((c) => `${c} LIKE ? ESCAPE '\\'`).join(' OR ')
+    const p = [s, s, s, s, s]
     const count = (await get(`SELECT COUNT(*) n FROM ${from} WHERE ${where}`, ...p)).n
     const page = Math.max(1, parseInt(q.page, 10) || 1)
     const rows = await all(`SELECT * FROM ${from} WHERE ${where} ORDER BY date DESC, COALESCE(number, '') DESC, key DESC LIMIT ? OFFSET ?`, ...p, PAGE, (page - 1) * PAGE)

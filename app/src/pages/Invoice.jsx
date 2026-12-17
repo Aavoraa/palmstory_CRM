@@ -33,6 +33,7 @@ export function InvoiceById() {
 function Create({ v, gst, setGst, onChange }) {
   const toast = useToast()
   const [name, setName] = useState(v.preview.order.customer)
+  const [company, setCompany] = useState('')
   const [gstin, setGstin] = useState('')
   const [number, setNumber] = useState(v.next_number)
   const [err, setErr] = useState(null)
@@ -42,7 +43,7 @@ function Create({ v, gst, setGst, onChange }) {
     if (busy) return
     setBusy(true)
     try {
-      const r = await api('POST', `/orders/${v.order_id}/invoice`, { buyer_name: name, buyer_gstin: gstin, gst_rate: gst, number: number === v.next_number ? '' : number, total: v.preview.order.total })
+      const r = await api('POST', `/orders/${v.order_id}/invoice`, { buyer_name: name, buyer_company: company, buyer_gstin: gstin, gst_rate: gst, number: number === v.next_number ? '' : number, total: v.preview.order.total })
       toast(`Invoice ${r.invoice.number} created`)
       onChange(r)
     } catch (x) { setErr(x); setBusy(false) }
@@ -60,9 +61,10 @@ function Create({ v, gst, setGst, onChange }) {
         <div className="mb-6"><Alert>{blocked}</Alert></div>
       ) : (
         <form className="panel mb-6 grid gap-4 p-5" onSubmit={submit}>
-          <div className="grid gap-4 sm:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <Field label="Invoice number" autoComplete="off" maxLength={16} hint="Change it to use your own. The next one carries on from here." value={number} onChange={(e) => setNumber(e.target.value.toUpperCase())} error={err?.fields?.number} />
             <Field label="Bill to" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
+            <Field label="Company (optional)" autoComplete="off" maxLength={120} value={company} onChange={(e) => setCompany(e.target.value)} />
             <Field label="Customer’s GSTIN (optional)" autoComplete="off" hint="For business customers" value={gstin} onChange={(e) => setGstin(e.target.value)} error={err?.fields?.buyer_gstin} />
           </div>
           {err && !err.fields?.buyer_gstin && !err.fields?.number && <Alert>{err.message}</Alert>}
@@ -73,7 +75,7 @@ function Create({ v, gst, setGst, onChange }) {
         </form>
       )}
       <h2 className="mb-3">Preview</h2>
-      <div className="panel overflow-x-auto p-5 sm:p-8"><Paper inv={{ ...v.preview, number: blocked ? '' : number.trim() || v.next_number, buyer: { name: name.trim() || v.preview.order.customer, gstin: gstin.trim().toUpperCase() } }} paid={v.paid} /></div>
+      <div className="panel overflow-x-auto p-5 sm:p-8"><Paper inv={{ ...v.preview, number: blocked ? '' : number.trim() || v.next_number, buyer: { name: name.trim() || v.preview.order.customer, company: company.trim(), gstin: gstin.trim().toUpperCase() } }} paid={v.paid} /></div>
     </>
   )
 }
@@ -148,7 +150,7 @@ export function Paper({ inv, paid }) {
     <div className="quote bill">
       <div className="flex items-center justify-between">
         <img src="/quotation-logo.jpg" alt={seller.name} className="w-36" />
-        <p className="q-title uppercase">{gst ? (gst.every((g) => g.rate === 0) ? 'Bill of supply' : 'Tax invoice') : 'Invoice'}</p>
+        <p className="q-title uppercase">Tax invoice</p>
       </div>
 
       <div className="grid grid-cols-[1fr_1fr] gap-x-6">
@@ -174,8 +176,9 @@ export function Paper({ inv, paid }) {
 
       <h3 className="q-heading">BILLING TO</h3>
       <div className="b-box">
-        <Pair label="Name / Company">{buyer.name}</Pair>
-        {buyer.name !== o.customer && <Pair label="Deliver to">{o.customer}</Pair>}
+        <Pair label="Name">{buyer.name}</Pair>
+        <Pair label="Company">{buyer.company}</Pair>
+        {buyer.name && buyer.name !== o.customer && <Pair label="Deliver to">{o.customer}</Pair>}
         <Pair label="Address">{o.address.join(', ')}</Pair>
         <Pair label="Contact Number">{o.phone && `+91 ${o.phone}`}</Pair>
         <Pair label="Email">{o.email}</Pair>
