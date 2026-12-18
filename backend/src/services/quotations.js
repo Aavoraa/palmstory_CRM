@@ -49,11 +49,17 @@ export function quotationService(db) {
       if (!item.name) fields[`name:${n}`] = 'Enter the product'
       if (!(item.qty > 0 && item.qty <= 1e5) || Math.round(item.qty * 1000) / 1000 !== item.qty) fields[`qty:${n}`] = 'Enter a quantity'
       if (!(item.unit_price >= 0 && item.unit_price <= 1e6)) fields[`unit_price:${n}`] = 'Enter a price'
+      if (b.compare === true) item.option = Math.min(10, Math.max(1, int(i?.option) || 1))
       return { ...item, amount: Math.round(item.qty * item.unit_price) }
     })
     if (!q.items.length) fields.items = 'Add at least one product'
     if (Object.keys(fields).length) throw bad('Please check the highlighted fields', fields)
-    return { ...q, ...quoteTotals(q.items, q.gst_rate) }
+    if (b.compare !== true) return { ...q, ...quoteTotals(q.items, q.gst_rate) }
+    // Options to compare: each gets its own table and grand total. Numbered 1, 2, 3 in the order they come, with the products of each option together.
+    const order = [...new Set(q.items.map((i) => i.option))]
+    q.items = order.flatMap((o, n) => q.items.filter((i) => i.option === o).map((i) => ({ ...i, option: n + 1 })))
+    const options = order.map((_, n) => quoteTotals(q.items.filter((i) => i.option === n + 1), q.gst_rate))
+    return { ...q, compare: true, options, ...options[0] } // the list of quotations shows the first option's total
   }
 
   async function detail(id) {
@@ -99,7 +105,7 @@ export function quotationService(db) {
   async function list(q) {
     const s = `%${text(q.q, 80).replace(/[\\%_]/g, '\\$&')}%`
     const from = `(SELECT id, number, json_extract(data, '$.to') AS name, json_extract(data, '$.company') AS company, json_extract(data, '$.phone') AS phone,
-      json_extract(data, '$.date') AS date, CAST(json_extract(data, '$.total') AS NUMERIC) AS total,
+      json_extract(data, '$.date') AS date, json_extract(data, '$.compare') AS compare, CAST(json_extract(data, '$.total') AS NUMERIC) AS total,
       (SELECT i.number FROM invoices i WHERE i.cancelled_at = '' AND CAST(json_extract(i.data, '$.quotation.id') AS INTEGER) = quotations.id) AS invoice FROM quotations)`
     const where = ['number', 'name', 'company', 'phone'].map((c) => `${c} LIKE ? ESCAPE '\\'`).join(' OR ')
     const count = (await get(`SELECT COUNT(*) n FROM ${from} WHERE ${where}`, s, s, s, s)).n

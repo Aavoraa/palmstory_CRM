@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { ArrowLeft, MessageCircle, Phone } from 'lucide-react'
-import { api, money, useLoad } from '../api'
+import { api, day, rupees, useLoad } from '../api'
 import { Alert, Empty, Field, Loaded, useToast } from '../ui'
 import { OrderList } from './Orders'
 
@@ -28,7 +28,7 @@ function Body({ c }) {
   return (
     <>
       <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
-        <div><h1>{c.name}</h1><p className="mt-1 text-muted">{c.orders} {c.orders === 1 ? 'order' : 'orders'}, {money(c.spent)} in total</p></div>
+        <div><h1>{c.name}</h1><p className="mt-1 text-muted">{c.orders} {c.orders === 1 ? 'order' : 'orders'}{c.invoices.length > 0 && `, ${c.invoices.length} ${c.invoices.length === 1 ? 'invoice' : 'invoices'} without an order`}, {rupees(Math.round(c.spent * 100))} in total</p></div>
         <div className="flex gap-2">
           <a className="btn" href={`tel:+91${c.phone}`}><Phone size={16} /> {c.phone}</a>
           <a className="btn" href={`https://wa.me/91${c.phone}`} target="_blank" rel="noopener noreferrer"><MessageCircle size={16} /> WhatsApp</a>
@@ -38,6 +38,14 @@ function Body({ c }) {
         <section>
           <h2 className="mb-3">Orders</h2>
           {c.history.length ? <OrderList rows={c.history} /> : <Empty title="No orders yet" />}
+          {c.invoices.length > 0 && (
+            <>
+              <h2 className="mt-6 mb-3">Invoices without an order</h2>
+              <ul className="panel divide-y divide-line overflow-hidden">
+                {c.invoices.map((i) => <li key={i.id}><Link to={`/invoices/${i.id}`} className="flex justify-between gap-4 px-4 py-3 hover:bg-soft/60"><span><b>{i.number}</b> <span className="text-sm text-muted">{day(i.created_at)}</span></span><b className="num">{rupees(Math.round(i.total * 100))}</b></Link></li>)}
+              </ul>
+            </>
+          )}
         </section>
         <div className="grid content-start gap-6">
           <section className="panel p-5">

@@ -22,7 +22,7 @@ export default function QuotationForm() {
 let rowId = 0
 const num = (v) => Number(v) || 0
 const decimal = (v) => v.replace(/[^\d.]/g, '').replace(/(\..*)\./g, '$1').slice(0, 9)
-const blankItem = () => ({ key: ++rowId, name: '', qty: '1', unit: '', unit_price: '' })
+const blankItem = (option = 1) => ({ key: ++rowId, name: '', qty: '1', unit: '', unit_price: '', option })
 const termRow = (text) => ({ key: ++rowId, text })
 const SIZES = ['100 g', '250 g', '500 g', '1 kg']
 
@@ -31,7 +31,7 @@ function Form({ catalog, q }) {
   const toast = useToast()
   const [f, setF] = useState(() => ({
     to: '', company: '', address: '', phone: '', date: todayIndia(), ...q, terms: q.terms.map(termRow), gst_rate: q.gst_rate ? String(q.gst_rate) : '',
-    items: q.items ? q.items.map((i) => ({ ...i, key: ++rowId, qty: String(i.qty), unit_price: String(i.unit_price) })) : [blankItem()],
+    compare: !!q.compare, items: q.items ? q.items.map((i) => ({ ...i, key: ++rowId, option: i.option || 1, qty: String(i.qty), unit_price: String(i.unit_price) })) : [blankItem()],
   }))
   const [err, setErr] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -43,23 +43,28 @@ function Form({ catalog, q }) {
   const change = (patch) => { setDirty(true); setF((x) => ({ ...x, ...patch })) }
   const bind = (k, clean = (v) => v) => ({ value: f[k], onChange: (e) => change({ [k]: clean(e.target.value) }), error: err?.fields?.[k] })
 
-  const addProduct = (value) => {
+  const addProduct = (value, option = 1) => {
     const [slug, variantId] = value.split('|')
     const p = catalog.products.find((x) => x.slug === slug)
     const v = p.variants.find((x) => x.id === variantId)
-    const item = { key: ++rowId, name: p.name, unit: v.label, unit_price: String(v.price), qty: '1' }
-    // the empty row the form starts with makes way for the first product
-    change({ items: [...f.items.filter((i) => i.name.trim() || i.unit_price), item] })
+    const item = { key: ++rowId, name: p.name, unit: v.label, unit_price: String(v.price), qty: '1', option }
+    // an empty row of that option makes way for the product chosen
+    const empty = f.items.find((i) => i.option === option && !i.name.trim() && !i.unit_price)
+    change({ items: empty ? f.items.map((i) => (i === empty ? item : i)) : [...f.items, item] })
   }
   const amount = (i) => Math.round(num(i.qty) * num(i.unit_price))
-  const subtotal = f.items.reduce((s, i) => s + amount(i), 0)
-  const gst = Math.round(subtotal * num(f.gst_rate))
+  const options = f.compare ? [...new Set(f.items.map((i) => i.option))].sort((a, b) => a - b) : [1]
+  const sums = options.map((o) => { const s = f.items.filter((i) => !f.compare || i.option === o).reduce((t, i) => t + amount(i), 0); return { o, subtotal: s, gst: Math.round(s * num(f.gst_rate)) } })
+  const { subtotal, gst } = sums[0]
+  const setCompare = (on) => change({ compare: on, items: on ? f.items : f.items.map((i) => ({ ...i, option: 1 })) })
+  const addOption = () => change({ items: [...f.items, blankItem(Math.max(0, ...options) + 1)] })
+  const removeOption = (o) => change({ items: f.items.filter((i) => i.option !== o) })
 
   const submit = async (e) => {
     e.preventDefault()
     if (busy) return
     setBusy(true)
-    const body = { ...f, terms: f.terms.map((t) => t.text), clientKey: clientKey.current, items: f.items.map((i) => ({ name: i.name, unit: i.unit, qty: num(i.qty), unit_price: i.unit_price === '' ? null : num(i.unit_price) })) }
+    const body = { ...f, terms: f.terms.map((t) => t.text), clientKey: clientKey.current, items: f.items.map((i) => ({ name: i.name, unit: i.unit, qty: num(i.qty), unit_price: i.unit_price === '' ? null : num(i.unit_price), option: i.option })) }
     try {
       const saved = await api(q.id ? 'PUT' : 'POST', q.id ? `/quotations/${q.id}` : '/quotations', body)
       leaving.current = true
@@ -89,23 +94,38 @@ function Form({ catalog, q }) {
 
         <section className="panel p-5">
           <h2 className="mb-2">Product details</h2>
-          <ul className="mb-4 divide-y divide-line border-b border-line">
-            {f.items.map((i, n) => (
-              <Item key={i.key} i={i} amount={amount(i)} errors={Object.fromEntries(['name', 'qty', 'unit_price'].map((k) => [k, err?.fields?.[`${k}:${n}`]]))}
-                onChange={(p) => change({ items: f.items.map((x) => (x.key === i.key ? { ...x, ...p } : x)) })} onRemove={() => change({ items: f.items.filter((x) => x.key !== i.key) })} />
-            ))}
-          </ul>
-          <div className="flex flex-wrap items-end gap-3">
-            <Field as="select" label="Add a product" className="min-w-0 flex-1 basis-56" value="" onChange={(e) => addProduct(e.target.value)} error={err?.fields?.items}>
-              <option value="" disabled>Choose a product</option>
-              {catalog.categories.filter((c) => catalog.products.some((p) => p.category === c.slug && !p.hidden)).map((c) => (
-                <optgroup key={c.slug} label={c.name}>
-                  {catalog.products.filter((p) => p.category === c.slug && !p.hidden).flatMap((p) => p.variants.map((v) => <option key={`${p.slug}|${v.id}`} value={`${p.slug}|${v.id}`}>{p.name}, {v.label} – {money(v.price)}</option>))}
-                </optgroup>
-              ))}
-            </Field>
-            <button type="button" className="btn" onClick={() => change({ items: [...f.items, blankItem()] })}><Plus size={16} /> Add a line</button>
-          </div>
+          <label className="mb-2 flex items-start gap-3 py-2">
+            <input type="checkbox" className="mt-1 h-5 w-5 accent-espresso" checked={f.compare} onChange={(e) => setCompare(e.target.checked)} />
+            <span><b className="block font-semibold">Options to compare</b><span className="text-sm text-muted">Each option gets its own table and grand total, so the customer can choose one. For example, the same cake with egg and eggless.</span></span>
+          </label>
+          {options.map((o, on) => (
+            <div key={o} className={f.compare ? 'mt-4 rounded-xl border border-line p-4' : ''}>
+              {f.compare && (
+                <div className="flex items-center justify-between gap-3">
+                  <h3 className="font-semibold">Option {on + 1}</h3>
+                  {options.length > 1 && <button type="button" className="link text-sm" onClick={() => removeOption(o)}>Remove option {on + 1}</button>}
+                </div>
+              )}
+              <ul className="mb-4 divide-y divide-line border-b border-line">
+                {f.items.map((i, n) => (!f.compare || i.option === o) && (
+                  <Item key={i.key} i={i} amount={amount(i)} errors={Object.fromEntries(['name', 'qty', 'unit_price'].map((k) => [k, err?.fields?.[`${k}:${n}`]]))}
+                    onChange={(p) => change({ items: f.items.map((x) => (x.key === i.key ? { ...x, ...p } : x)) })} onRemove={() => change({ items: f.items.filter((x) => x.key !== i.key) })} />
+                ))}
+              </ul>
+              <div className="flex flex-wrap items-end gap-3">
+                <Field as="select" label={f.compare ? `Add a product to option ${on + 1}` : 'Add a product'} className="min-w-0 flex-1 basis-56" value="" onChange={(e) => addProduct(e.target.value, o)} error={on === 0 ? err?.fields?.items : undefined}>
+                  <option value="" disabled>Choose a product</option>
+                  {catalog.categories.filter((c) => catalog.products.some((p) => p.category === c.slug && !p.hidden)).map((c) => (
+                    <optgroup key={c.slug} label={c.name}>
+                      {catalog.products.filter((p) => p.category === c.slug && !p.hidden).flatMap((p) => p.variants.map((v) => <option key={`${p.slug}|${v.id}`} value={`${p.slug}|${v.id}`}>{p.name}, {v.label} – {money(v.price)}</option>))}
+                    </optgroup>
+                  ))}
+                </Field>
+                <button type="button" className="btn" onClick={() => change({ items: [...f.items, blankItem(o)] })}><Plus size={16} /> Add a line</button>
+              </div>
+            </div>
+          ))}
+          {f.compare && <button type="button" className="btn mt-4" onClick={addOption}><Plus size={16} /> Add another option</button>}
         </section>
 
         <section className="panel grid gap-4 p-5">
@@ -117,13 +137,15 @@ function Form({ catalog, q }) {
 
       <section className="panel grid gap-4 p-5 lg:sticky lg:top-6">
         <h2>Amount</h2>
-        <div className="num flex justify-between"><span>Subtotal</span><span>{money(subtotal)}</span></div>
+        {!f.compare && <div className="num flex justify-between"><span>Subtotal</span><span>{money(subtotal)}</span></div>}
         <div className="flex items-end justify-between gap-3">
           <Field label="GST % (optional)" inputMode="decimal" className="w-32" value={f.gst_rate} onChange={(e) => change({ gst_rate: decimal(e.target.value) })} error={err?.fields?.gst_rate} />
-          <span className="num pb-2.5">{rupees(gst)}</span>
+          {!f.compare && <span className="num pb-2.5">{rupees(gst)}</span>}
         </div>
         <p className="text-sm text-muted">{num(f.gst_rate) > 0 ? 'GST is added on top. Website prices already include tax, so lower them if needed.' : 'Leave empty for a quotation without GST.'}</p>
-        <div className="num flex items-baseline justify-between border-t border-line pt-4"><span className="font-semibold">Grand total</span><span className="text-2xl font-semibold">{rupees(subtotal * 100 + gst)}</span></div>
+        {f.compare
+          ? <div className="grid gap-2 border-t border-line pt-4">{sums.map((s, n) => <div key={s.o} className="num flex items-baseline justify-between"><span className="font-semibold">Option {n + 1} grand total</span><span className="text-lg font-semibold">{rupees(s.subtotal * 100 + s.gst)}</span></div>)}</div>
+          : <div className="num flex items-baseline justify-between border-t border-line pt-4"><span className="font-semibold">Grand total</span><span className="text-2xl font-semibold">{rupees(subtotal * 100 + gst)}</span></div>}
         {err && <Alert>{err.message}</Alert>}
         <button className="btn btn-main" aria-busy={busy}>{q.id ? 'Save changes' : 'Create quotation'}</button>
       </section>

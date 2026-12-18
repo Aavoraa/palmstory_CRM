@@ -73,3 +73,21 @@ test('a quotation can be edited and deleted, and its number is not reused', asyn
   assert.equal((await call('GET', `/quotations/${a.id}`)).status, 404)
   assert.notEqual((await call('POST', '/quotations', quote())).data.number, a.number)
 })
+
+test('options to compare each get their own grand total', async () => {
+  const items = [
+    { name: 'Plum Cake Eggless', unit: '500 g', qty: 100, unit_price: 800, option: 7 },
+    { name: 'Plum Cake Egg', unit: '500 g', qty: 100, unit_price: 600, option: 3 },
+  ]
+  const a = await call('POST', '/quotations', quote({ compare: true, gst_rate: '', items }))
+  assert.equal(a.status, 201)
+  assert.deepEqual(a.data.items.map((i) => [i.name, i.option]), [['Plum Cake Eggless', 1], ['Plum Cake Egg', 2]])
+  assert.deepEqual(a.data.options.map((o) => o.total), [8000000, 6000000])
+  assert.equal(a.data.total, 8000000)
+  const row = (await call('GET', '/quotations?q=QT-' + (1000 + a.data.id))).data.rows[0]
+  assert.ok(row.compare)
+  // without compare, the option numbers are dropped
+  const b = await call('POST', '/quotations', quote({ items }))
+  assert.equal(b.data.options, undefined)
+  assert.equal(b.data.items[0].option, undefined)
+})

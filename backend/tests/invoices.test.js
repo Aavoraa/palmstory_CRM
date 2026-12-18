@@ -169,6 +169,14 @@ test('an invoice can be typed by hand, without an order', async () => {
   assert.equal((await call('GET', '/invoices?view=created')).data.count, before_ + 1)
   assert.equal((await call('GET', '/orders')).data.count, orders)
   assert.equal((await call('GET', '/invoices?view=created&q=Arun Stores')).data.rows[0].order_id, null)
+  // its customer is added, with the invoice on their page
+  const [found] = (await call('GET', '/customers?q=9000000002')).data.rows
+  assert.deepEqual([found.name, found.address, found.state, found.orders, found.invoices, Number(found.spent)], ['Arun Stores', '5 Hill Rd, Munnar', 'Kerala', 0, 1, 1050])
+  const page = (await call('GET', `/customers/${found.id}`)).data
+  assert.deepEqual([page.invoices.map((i) => [i.id, i.total]), page.spent], [[[a.data.id, 1050]], 1050])
+  // another invoice for the same mobile adds no second customer and keeps the name
+  await call('POST', '/invoices', { ...b, clientKey: crypto.randomUUID(), name: 'Someone', company: '', address: '' })
+  assert.deepEqual((await call('GET', '/customers?q=9000000002')).data.rows.map((c) => [c.name, c.invoices]), [['Arun Stores', 2]])
 
   assert.ok((await call('POST', `/invoices/${a.data.id}/cancel`)).data.cancelled_at)
   assert.equal((await call('POST', `/invoices/${a.data.id}/cancel`)).status, 409)

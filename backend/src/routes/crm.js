@@ -21,6 +21,7 @@ export function crmRoutes({ db, setupCode, production, limit, sheetFetch }) {
   const auth = authService(db, setupCode)
   const orders = orderService(db)
   const invoices = invoiceService(db, orders)
+  orders.customersFromInvoices().catch((e) => console.error('Adding customers from invoices failed:', e))
   const quotations = quotationService(db)
   const leads = leadService(db)
   const sheet = sheetService(db, leads, { fetch: sheetFetch })

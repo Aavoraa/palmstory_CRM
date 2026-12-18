@@ -335,7 +335,11 @@ export function orderService(db) {
   const newest = () => all("SELECT id, number, customer_name, total FROM orders WHERE channel = 'website' ORDER BY id DESC LIMIT 5")
 
   /* ───────── customers ───────── */
-  const CUSTOMER_STATS = `SELECT c.*, COUNT(o.id) orders, COALESCE(SUM(o.total), 0) spent, MAX(o.placed_at) last_order
+  // invoices made without an order (typed, or from a quotation) belong to the customer with their mobile number
+  const OWN_INVOICES = "FROM invoices i WHERE i.order_id IS NULL AND i.cancelled_at = '' AND json_extract(i.data, '$.order.phone') = c.phone"
+  const CUSTOMER_STATS = `SELECT c.*, COUNT(o.id) orders, (SELECT COUNT(*) ${OWN_INVOICES}) invoices,
+      COALESCE(SUM(o.total), 0) + (SELECT COALESCE(SUM(CAST(json_extract(i.data, '$.order.total') AS NUMERIC)), 0) ${OWN_INVOICES}) spent,
+      MAX(COALESCE(NULLIF((SELECT MAX(i.created_at) ${OWN_INVOICES}), '') , o.placed_at)) last_seen, MAX(o.placed_at) last_order
     FROM customers c LEFT JOIN orders o ON o.customer_id = c.id AND o.status != 'cancelled'`
   async function customers(q) {
     const s = likeText(q.q)
@@ -344,14 +348,18 @@ export function orderService(db) {
     const count = (await get(`SELECT COUNT(*) n FROM customers c ${w}`, ...p)).n
     const page = Math.max(1, parseInt(q.page, 10) || 1)
     return {
-      rows: await all(`${CUSTOMER_STATS} ${w} GROUP BY c.id ORDER BY COALESCE(MAX(o.placed_at), '') DESC, c.id DESC LIMIT ? OFFSET ?`, ...p, PAGE, (page - 1) * PAGE),
+      rows: await all(`${CUSTOMER_STATS} ${w} GROUP BY c.id ORDER BY COALESCE(MAX(o.placed_at), MAX(c.created_at)) DESC, c.id DESC LIMIT ? OFFSET ?`, ...p, PAGE, (page - 1) * PAGE),
       count, page, pages: Math.max(1, Math.ceil(count / PAGE)),
     }
   }
   async function customer(id) {
     const c = await get(`${CUSTOMER_STATS} WHERE c.id = ? GROUP BY c.id`, id)
     if (!c) throw new AppError(404, 'Customer not found')
-    return { ...c, history: await all('SELECT * FROM order_view WHERE customer_id = ? ORDER BY placed_at DESC', id) }
+    const [history, invoices] = await Promise.all([
+      all('SELECT * FROM order_view WHERE customer_id = ? ORDER BY placed_at DESC', id),
+      all(`SELECT i.id, i.number, i.created_at, CAST(json_extract(i.data, '$.order.total') AS NUMERIC) total ${OWN_INVOICES.replace('= c.phone', '= ?')} ORDER BY i.id DESC`, c.phone),
+    ])
+    return { ...c, spent: Number(c.spent), history, invoices: invoices.map((r) => ({ ...r, total: Number(r.total) })) }
   }
   async function saveCustomerNotes(id, b, user) {
     const c = await customer(id), notes = text(b.notes, 2000)
@@ -362,5 +370,17 @@ export function orderService(db) {
     return customer(id)
   }
 
-  return { placeWebsiteOrder, createOffline, update, setStatus, addPayment, addNote, detail, list, csv, dashboard, newCount, newest, customers, customer, saveCustomerNotes }
+  /** The customer of an invoice made without an order. Only blanks are filled in: the invoice may be for a company. */
+  async function customerFromInvoice({ order: o, buyer }) {
+    if (!phone10(o.phone)) return
+    const address = o.address.filter((l) => l !== o.state).join(', ')
+    await linkCustomer({ customer_name: buyer.name || buyer.company || o.customer, phone: o.phone, email: o.email || '', address, apartment: '', city: '', state: address ? o.state : '', pin: '' }, { overwrite: false })
+  }
+  /** Invoices made before they added their customer */
+  async function customersFromInvoices() {
+    const rows = await all("SELECT data FROM invoices WHERE order_id IS NULL AND cancelled_at = '' ORDER BY id")
+    for (const r of rows) { const d = JSON.parse(r.data); if (!(await get('SELECT 1 FROM customers WHERE phone = ?', d.order.phone))) await customerFromInvoice(d) }
+  }
+
+  return { customerFromInvoice, customersFromInvoices, placeWebsiteOrder, createOffline, update, setStatus, addPayment, addNote, detail, list, csv, dashboard, newCount, newest, customers, customer, saveCustomerNotes }
 }
