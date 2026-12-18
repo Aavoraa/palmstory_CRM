@@ -298,6 +298,7 @@ export function invoiceService(db, orders) {
       const { data, number } = await manual(b)
       if (b.quotation_id) data.quotation = await fromQuotation(b.quotation_id)
       const made = await save(data, { number, clientKey }, user)
+      await orders.customerFromInvoice(data)
       const total = `₹${data.order.total.toLocaleString('en-IN')}`
       await note(db, user, `Invoice ${made.number} created (${data.order.customer}, ${total})${data.quotation ? ` from quotation ${data.quotation.number}` : ''}`, `/invoices/${made.id}`)
       return one(made.id)

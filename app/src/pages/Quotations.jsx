@@ -27,7 +27,7 @@ export default function Quotations() {
                   <li key={r.id}>
                     <Link to={`/quotations/${r.id}`} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 px-4 py-3 hover:bg-soft/60 md:grid-cols-[10rem_minmax(0,1fr)_9rem]">
                       <span><b className="block">{r.number}</b><span className="text-sm text-muted">{day(r.date)}</span></span>
-                      <span className="order-3 col-span-2 min-w-0 md:order-none md:col-span-1"><span className="block truncate">{r.name || r.company}</span><span className="block truncate text-sm text-muted">{[r.name && r.company, r.phone, r.invoice && `Invoice ${r.invoice}`].filter(Boolean).join(' · ')}</span></span>
+                      <span className="order-3 col-span-2 min-w-0 md:order-none md:col-span-1"><span className="block truncate">{r.name || r.company}</span><span className="block truncate text-sm text-muted">{[r.name && r.company, r.phone, r.compare && 'Options to compare', r.invoice && `Invoice ${r.invoice}`].filter(Boolean).join(' · ')}</span></span>
                       <b className="num text-right">{rupees(r.total)}</b>
                     </Link>
                   </li>

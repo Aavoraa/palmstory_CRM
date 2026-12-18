@@ -10,13 +10,14 @@ import { KnownCustomers } from './OrderForm'
 export default function InvoiceForm() {
   const catalog = useLoad('/catalog')
   const settings = useLoad('/invoice-settings')
-  const from = useSearchParams()[0].get('quotation')
+  const [params] = useSearchParams()
+  const from = params.get('quotation')
   const quote = useLoad(from ? `/quotations/${encodeURIComponent(from)}` : '/session')
   const q = from ? quote.data : null
   return (
     <>
       <Link to={from ? `/quotations/${from}` : '/invoices'} className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted hover:text-espresso"><ArrowLeft size={15} /> {from ? q?.number || 'Quotation' : 'Invoices'}</Link>
-      <Loaded state={catalog}>{(c) => <Loaded state={settings}>{(s) => <Loaded state={quote}>{() => (q?.invoice ? <Already q={q} /> : <Form catalog={c} settings={s} quote={q} />)}</Loaded>}</Loaded>}</Loaded>
+      <Loaded state={catalog}>{(c) => <Loaded state={settings}>{(s) => <Loaded state={quote}>{() => (q?.invoice ? <Already q={q} /> : <Form catalog={c} settings={s} quote={q} option={Number(params.get('option')) || 1} />)}</Loaded>}</Loaded>}</Loaded>
     </>
   )
 }
@@ -33,7 +34,7 @@ function Already({ q }) {
 let rowId = 0
 const num = (v) => Number(v) || 0
 
-function Form({ catalog, settings, quote }) {
+function Form({ catalog, settings, quote, option }) {
   const nav = useNavigate()
   const toast = useToast()
   const taxed = !!settings.gstin
@@ -41,7 +42,7 @@ function Form({ catalog, settings, quote }) {
   const [f, setF] = useState(() => ({ number: settings.next_number, name: '', company: '', phone: '', email: '', gstin: '', address: '', state: settings.state, items: [blankItem()], discount: '', shipping: '', gst_rate: '', gst_on_top: true, ...(quote && {
     name: quote.to, company: quote.company, phone: quote.phone, address: quote.address, gst_rate: quote.gst_rate ? String(quote.gst_rate) : '',
     state: settings.states.find((s) => quote.address.toLowerCase().includes(s.toLowerCase())) || settings.state,
-    items: quote.items.map((i) => ({ ...blankItem(), name: i.name, size: i.unit, qty: String(i.qty), unit_price: String(i.unit_price) })),
+    items: quote.items.filter((i) => !quote.compare || i.option === option).map((i) => ({ ...blankItem(), name: i.name, size: i.unit, qty: String(i.qty), unit_price: String(i.unit_price) })),
   }) }))
   const [err, setErr] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -112,7 +113,7 @@ function Form({ catalog, settings, quote }) {
     <>
       <LeaveGuard dirty={dirty} leaving={leaving} title="Leave without creating this invoice?" />
       <h1 className={quote ? '' : 'mb-6'}>New invoice</h1>
-      {quote && <p className="mt-1 mb-6 text-sm text-muted">Filled in from quotation {quote.number}. Check the state and change anything you need; the quotation stays as it is.</p>}
+      {quote && <p className="mt-1 mb-6 text-sm text-muted">Filled in from quotation {quote.number}{quote.compare ? `, option ${option}` : ''}. Check the state and change anything you need; the quotation stays as it is.</p>}
       <form ref={formRef} onSubmit={check} noValidate className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="grid min-w-0 gap-6">
           <section className="panel grid gap-4 p-5 sm:grid-cols-2">

@@ -61,6 +61,8 @@ Instead, the owner can upload a Word sample (`.docx`) there for the invoice, the
 
 ## Invoices
 
+An invoice made without an order adds its customer to **Customers** by mobile number (only empty details are filled in for one already there), and is listed on their page.
+
 Printed in the format of The Palm Story's Word tax invoice. The company line, website, bank account and GSTIN come from **Settings**. With a GSTIN, the GST is taken out of the prices and shown on its own lines.
 
 Open **Invoices** in the menu (or any order) and choose **Create invoice**, then print it or save it as a PDF. **New invoice** there makes one by hand, without an order; it isn’t listed under Orders, but counts in the monthly comparison and best sellers on the Overview.
