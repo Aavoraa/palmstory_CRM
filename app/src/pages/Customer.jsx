@@ -42,7 +42,7 @@ function Body({ c }) {
             <>
               <h2 className="mt-6 mb-3">Invoices without an order</h2>
               <ul className="panel divide-y divide-line overflow-hidden">
-                {c.invoices.map((i) => <li key={i.id}><Link to={`/invoices/${i.id}`} className="flex justify-between gap-4 px-4 py-3 hover:bg-soft/60"><span><b>{i.number}</b> <span className="text-sm text-muted">{day(i.created_at)}</span></span><b className="num">{rupees(Math.round(i.total * 100))}</b></Link></li>)}
+                {c.invoices.map((i) => <li key={i.id}><Link to={`/invoices/${i.id}`} className="flex justify-between gap-4 px-4 py-3 hover:bg-soft/60"><span><b>{i.number || 'Invoice without a number'}</b> <span className="text-sm text-muted">{day(i.date)}</span></span><b className="num">{rupees(Math.round(i.total * 100))}</b></Link></li>)}
               </ul>
             </>
           )}

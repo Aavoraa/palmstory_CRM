@@ -57,15 +57,16 @@ function List({ rows }) {
       {rows.map((r) => (
         <li key={`${r.number}-${r.key}`} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 px-4 py-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_7rem_10rem]">
           <div className="min-w-0">
-            <b className={`block truncate ${r.cancelled ? 'text-muted line-through' : ''}`}>{r.number || r.order_number}</b>
-            <span className="text-sm text-muted">{r.number && `${r.order_number || 'Without an order'} · `}{day(r.date)}</span>
+            <b className={`block truncate ${r.cancelled ? 'text-muted line-through' : ''}`}>{r.number || (r.is_invoice ? 'Invoice without a number' : r.order_number)}</b>
+            <span className="text-sm text-muted">{r.is_invoice && `${r.order_number || 'Without an order'} · `}{day(r.date)}</span>
           </div>
           <b className="num text-right md:order-3">{rupees(Math.round(r.total * 100))}</b>
           <div className="min-w-0 md:order-2"><span className="block truncate">{r.name}</span><span className="text-sm text-muted">{r.phone}</span></div>
           <div className="text-right md:order-4">
             {r.cancelled ? <span className="mr-3 text-sm text-muted">Cancelled</span> : null}
-            {r.number && (r.cancelled || !r.order_id) ? <Link className="btn" to={`/invoices/${r.key}`} aria-label={`View invoice ${r.number}`}>View</Link>
-              : r.number ? <Link className="btn" to={`/orders/${r.order_id}/invoice`} aria-label={`View invoice ${r.number}`}>View</Link>
+            {r.is_invoice ? (r.order_id
+              ? <Link className="btn" to={`/orders/${r.order_id}/invoice`} aria-label={`View invoice${r.number ? ` ${r.number}` : ''}`}>View</Link>
+              : <Link className="btn" to={`/invoices/${r.key}`} aria-label={`View invoice${r.number ? ` ${r.number}` : ''}`}>View</Link>)
               : <Link className="btn" to={`/orders/${r.order_id}/invoice`} aria-label={`Create invoice for ${r.order_number}`}><FileText size={16} /> Create invoice</Link>}
           </div>
         </li>

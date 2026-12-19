@@ -3,7 +3,7 @@
  * never change it. To correct one, cancel it and create another; numbers are never reused.
  */
 import { catalog } from './catalog.js'
-import { AppError, bad, text, int, isEmail, phone10, now, today } from './validate.js'
+import { AppError, bad, text, int, isEmail, isDate, phone10, now, today } from './validate.js'
 import { changes, note } from './activity.js'
 
 // name -> code used at the start of a GSTIN
@@ -146,7 +146,7 @@ export function invoiceService(db, orders) {
   async function forOrder(orderId, gstRate) {
     const o = await orders.detail(orderId)
     const row = await active(orderId)
-    const cancelled = (await all("SELECT number FROM invoices WHERE order_id = ? AND cancelled_at != '' ORDER BY id", orderId)).map((r) => r.number)
+    const cancelled = (await all("SELECT number FROM invoices WHERE order_id = ? AND cancelled_at != '' ORDER BY id", orderId)).map((r) => r.number || 'without a number')
     const base = { order_id: o.id, order_number: o.number, status: o.status, paid: o.paid, cancelled }
     if (row) {
       const data = JSON.parse(row.data)
@@ -170,8 +170,9 @@ export function invoiceService(db, orders) {
   }
   const taken = async (number) => !!(await get('SELECT 1 FROM invoices WHERE number = ?', number))
 
-  /** A number typed by staff, or '' to use the next one. Problems are added to fields. */
+  /** A number typed by staff, '' to use the next one, or null for no number. */
   async function chosenNumber(v, fields) {
+    if (v === null) return null
     const number = text(v, 40).toUpperCase()
     // GST rules: up to 16 letters, digits, dashes and slashes, never used twice
     if (number && !/^[A-Z\d/-]{1,16}$/.test(number)) fields.number = 'Use up to 16 letters, numbers, - or /'
@@ -184,7 +185,7 @@ export function invoiceService(db, orders) {
   async function save(data, { number: chosen, orderId = null, clientKey = null }, user) {
     const fy = financialYear(today())
     const serial = (await get('SELECT COALESCE(MAX(serial), 0) + 1 n FROM invoices WHERE fy = ?', fy)).n
-    const number = chosen || await nextNumber()
+    const number = chosen === null ? null : chosen || await nextNumber()
     const { lastInsertRowid: id } = await run('INSERT INTO invoices (number, fy, serial, order_id, client_key, data, created_by, created_at) VALUES (?,?,?,?,?,?,?,?)',
       number, fy, serial, orderId, clientKey, JSON.stringify(data), user.id, now())
     return { id, number }
@@ -199,11 +200,13 @@ export function invoiceService(db, orders) {
       const gstin = gstinText(b.buyer_gstin)
       const fields = {}
       const chosen = await chosenNumber(b.number, fields)
+      const invoiceDate = text(b.invoice_date, 10) || today()
+      if (!isDate(invoiceDate)) fields.invoice_date = 'Enter a valid invoice date'
       if (gstin && !isGstin(gstin)) fields.buyer_gstin = 'Enter a valid 15-character GSTIN'
       if (Object.keys(fields).length) throw bad('Please check the highlighted fields', fields)
       const buyer = { name: text(b.buyer_name, 120) || v.preview.order.customer, company: text(b.buyer_company, 120), gstin }
-      const { number } = await save({ ...v.preview, buyer }, { number: chosen, orderId }, user)
-      await event(orderId, user.id, `Invoice ${number} created`)
+      const { number } = await save({ ...v.preview, buyer, invoice_date: invoiceDate }, { number: chosen, orderId }, user)
+      await event(orderId, user.id, number ? `Invoice ${number} created` : 'Invoice created without a number')
       return forOrder(orderId)
     })
   }
@@ -214,7 +217,7 @@ export function invoiceService(db, orders) {
       const row = await active(orderId)
       if (!row || row.number !== b.number) throw new AppError(409, 'This invoice was already cancelled. Reload the page.')
       await run('UPDATE invoices SET cancelled_at = ?, cancelled_by = ? WHERE id = ?', now(), user.id, row.id)
-      await event(orderId, user.id, `Invoice ${row.number} cancelled`)
+      await event(orderId, user.id, row.number ? `Invoice ${row.number} cancelled` : 'Invoice without a number cancelled')
       return forOrder(orderId)
     })
   }
@@ -224,6 +227,8 @@ export function invoiceService(db, orders) {
     const { seller } = await sellerNow()
     const fields = {}
     const number = await chosenNumber(b.number, fields)
+    const invoiceDate = text(b.invoice_date, 10) || today()
+    if (!isDate(invoiceDate)) fields.invoice_date = 'Enter a valid invoice date'
     const buyer = { name: text(b.name, 120), company: text(b.company, 120), gstin: gstinText(b.gstin) }
     const phone = phone10(b.phone), email = text(b.email), state = text(b.state, 60)
     if (!buyer.name && !buyer.company) fields.name = 'Enter a name or a company'
@@ -272,7 +277,7 @@ export function invoiceService(db, orders) {
       number: '', placed_at: '', customer: buyer.name || buyer.company, phone, email, fulfilment: 'manual',
       address: address.some((l) => plain(l).includes(plain(state))) ? address : [...address, state], state, items, subtotal, discount, promo: '', shipping, total,
     }
-    const data = { seller, order, gst: hasGst ? gst : null, tax: taxed ? { place: state, sameState, rates, ...(onTop && { onTop }) } : null, buyer, paid }
+    const data = { seller, order, gst: hasGst ? gst : null, tax: taxed ? { place: state, sameState, rates, ...(onTop && { onTop }) } : null, buyer, paid, invoice_date: invoiceDate }
     return { data, number }
   }
   /** The quotation an invoice is made from. Each can have one active invoice. */
@@ -286,7 +291,7 @@ export function invoiceService(db, orders) {
   async function preview(b) {
     const { data: { paid, ...invoice }, number } = await manual(b)
     if (b.quotation_id) await fromQuotation(b.quotation_id)
-    return { invoice: { ...invoice, number: number || await nextNumber() }, paid }
+    return { invoice: { ...invoice, number: number === null ? null : number || await nextNumber() }, paid }
   }
 
   async function createManual(b, user) {
@@ -300,7 +305,7 @@ export function invoiceService(db, orders) {
       const made = await save(data, { number, clientKey }, user)
       await orders.customerFromInvoice(data)
       const total = `₹${data.order.total.toLocaleString('en-IN')}`
-      await note(db, user, `Invoice ${made.number} created (${data.order.customer}, ${total})${data.quotation ? ` from quotation ${data.quotation.number}` : ''}`, `/invoices/${made.id}`)
+      await note(db, user, `${made.number ? `Invoice ${made.number}` : 'Invoice without a number'} created (${data.order.customer}, ${total})${data.quotation ? ` from quotation ${data.quotation.number}` : ''}`, `/invoices/${made.id}`)
       return one(made.id)
     })
   }
@@ -321,7 +326,7 @@ export function invoiceService(db, orders) {
       if (v.order_id) throw new AppError(409, 'Cancel this invoice from its order')
       if (v.cancelled_at) throw new AppError(409, 'This invoice was already cancelled. Reload the page.')
       await run('UPDATE invoices SET cancelled_at = ?, cancelled_by = ? WHERE id = ?', now(), user.id, id)
-      await note(db, user, `Invoice ${v.invoice.number} cancelled`, `/invoices/${id}`)
+      await note(db, user, `${v.invoice.number ? `Invoice ${v.invoice.number}` : 'Invoice without a number'} cancelled`, `/invoices/${id}`)
       return one(id)
     })
   }
@@ -329,9 +334,9 @@ export function invoiceService(db, orders) {
   /** view "created": every invoice, cancelled ones too. "todo": orders still without one. Otherwise both. */
   async function list(q) {
     const view = ['created', 'todo'].includes(q.view) ? q.view : 'all'
-    const created = `SELECT i.id AS key, i.order_id, o.number AS order_number, i.number, COALESCE(NULLIF(json_extract(i.data, '$.buyer.name'), ''), json_extract(i.data, '$.buyer.company')) AS name, json_extract(i.data, '$.buyer.company') AS company, json_extract(i.data, '$.order.phone') AS phone,
-          i.created_at AS date, CAST(json_extract(i.data, '$.order.total') AS NUMERIC) AS total, CASE WHEN i.cancelled_at != '' THEN 1 ELSE 0 END AS cancelled FROM invoices i LEFT JOIN orders o ON o.id = i.order_id`
-    const todo = `SELECT id AS key, id AS order_id, number AS order_number, NULL AS number, customer_name AS name, '' AS company, phone, placed_at AS date, total, 0 AS cancelled FROM orders o
+    const created = `SELECT i.id AS key, i.order_id, o.number AS order_number, i.number, 1 AS is_invoice, COALESCE(NULLIF(json_extract(i.data, '$.invoice_date'), ''), i.created_at) AS date, COALESCE(NULLIF(json_extract(i.data, '$.buyer.name'), ''), json_extract(i.data, '$.buyer.company')) AS name, json_extract(i.data, '$.buyer.company') AS company, json_extract(i.data, '$.order.phone') AS phone,
+          CAST(json_extract(i.data, '$.order.total') AS NUMERIC) AS total, CASE WHEN i.cancelled_at != '' THEN 1 ELSE 0 END AS cancelled FROM invoices i LEFT JOIN orders o ON o.id = i.order_id`
+    const todo = `SELECT id AS key, id AS order_id, number AS order_number, NULL AS number, 0 AS is_invoice, customer_name AS name, '' AS company, phone, placed_at AS date, total, 0 AS cancelled FROM orders o
           WHERE status != 'cancelled' AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.order_id = o.id AND i.cancelled_at = '')`
     const from = `(${{ created, todo }[view] || `${created} UNION ALL ${todo}`})`
     const s = `%${text(q.q, 80).replace(/[\\%_]/g, '\\$&')}%`
