@@ -72,7 +72,7 @@ export function invoiceValues({ inv, paid }) {
   const { buyer, order: o, gst } = inv, a = amounts(inv)
   const more = a.discount > 0 || a.shipping > 0
   return {
-    number: inv.number, date: day(inv.created_at || todayIndia()), order_no: o.number, name: buyer.name, company: buyer.company, customer: [buyer.name, buyer.company].filter(Boolean).join(', '),
+    number: inv.number, date: day(inv.invoice_date || inv.created_at || todayIndia()), order_no: o.number, name: buyer.name, company: buyer.company, customer: [buyer.name, buyer.company].filter(Boolean).join(', '),
     address: o.address.join(', '), phone: o.phone && `+91 ${o.phone}`, email: o.email, gstin: buyer.gstin, state: o.state || '', words: inWords(o.total),
     paid: paid > 0 ? rupees(Math.round(paid * 100)) : '', balance: paid > 0 && o.total > paid ? rupees(Math.round((o.total - paid) * 100)) : '',
     items: o.items.map((i, n) => ({ item_no: n + 1, product: [i.name, i.packaging].filter(Boolean).join(', '), rate: paise(a.lines[n] / i.qty), size: boxSize(i), boxes: number(i.qty), amount: paise(a.lines[n]), hsn: gst?.[n].hsn || '', item_gst: gst ? String(gst[n].rate ?? '') : '' })),

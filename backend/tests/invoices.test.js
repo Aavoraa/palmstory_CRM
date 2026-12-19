@@ -215,6 +215,31 @@ test('an invoice number can be typed in, and the next one carries on from it', a
   assert.equal((await call('POST', path, { total: o.total, number: 'WEB/1' })).data.invoice.number, 'WEB/1')
   assert.equal(await next(), 'WEB/2')
 })
+test('an invoice can have no number and a chosen date', async () => {
+  const manual = {
+    clientKey: crypto.randomUUID(), name: 'No Number Stores', state: 'Tamil Nadu', number: null, invoice_date: '2026-12-10',
+    items: [{ name: 'Karupatti', unit_price: 10, qty: 1 }],
+  }
+  assert.equal((await call('POST', '/invoices/preview', { ...manual, invoice_date: '2026-02-31' })).data.fields.invoice_date, 'Enter a valid invoice date')
+  const preview = await call('POST', '/invoices/preview', manual)
+  assert.equal(preview.data.invoice.number, null)
+  assert.equal(preview.data.invoice.invoice_date, '2026-12-10')
+  const made = await call('POST', '/invoices', manual)
+  assert.equal(made.status, 201)
+  assert.equal(made.data.invoice.number, null)
+  assert.equal(made.data.invoice.invoice_date, '2026-12-10')
+
+  const row = (await call('GET', '/invoices?view=created&q=No Number Stores')).data.rows[0]
+  assert.equal(row.is_invoice, 1)
+  assert.equal(row.number, null)
+  assert.equal(row.date, '2026-12-10')
+  assert.ok((await call('POST', `/invoices/${made.data.id}/cancel`)).data.cancelled_at)
+
+  const o = await order()
+  const ordered = await call('POST', `/orders/${o.id}/invoice`, { total: o.total, number: null, invoice_date: '2026-12-11' })
+  assert.equal(ordered.data.invoice.number, null)
+  assert.equal(ordered.data.invoice.invoice_date, '2026-12-11')
+})
 test('an older database keeps its invoices', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'tps-'))
   const file = join(dir, 'old.db')
@@ -229,7 +254,9 @@ test('an older database keeps its invoices', async () => {
   for (let i = 0; i < 2; i++) {
     const db = await openDb(file)
     assert.deepEqual(await db.all('SELECT id, number, order_id FROM invoices'), [{ id: 7, number: 'INV/2627/0001', order_id: 1 }])
+    assert.equal((await db.get("SELECT \"notnull\" AS required FROM pragma_table_info('invoices') WHERE name = 'number'")).required, 0)
     await db.run("INSERT INTO invoices (number, fy, serial, data, created_at) VALUES (?, '2627', ?, '{}', 'x')", `n${i}`, 10 + i)
+    await db.run("INSERT INTO invoices (number, fy, serial, data, created_at) VALUES (NULL, '2627', ?, '{}', 'x')", 20 + i)
     await db.run('DELETE FROM invoices WHERE id != 7')
     assert.ok(await db.get("SELECT 1 FROM sqlite_master WHERE name = 'invoices_active'"))
     db.close()

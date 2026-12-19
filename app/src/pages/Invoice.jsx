@@ -39,6 +39,8 @@ function Create({ v, gst, setGst, onChange }) {
   const [company, setCompany] = useState('')
   const [gstin, setGstin] = useState('')
   const [number, setNumber] = useState(v.next_number)
+  const [omitNumber, setOmitNumber] = useState(false)
+  const [invoiceDate, setInvoiceDate] = useState(todayIndia())
   const [err, setErr] = useState(null)
   const [busy, setBusy] = useState(false)
   const submit = async (e) => {
@@ -46,8 +48,8 @@ function Create({ v, gst, setGst, onChange }) {
     if (busy) return
     setBusy(true)
     try {
-      const r = await api('POST', `/orders/${v.order_id}/invoice`, { buyer_name: name, buyer_company: company, buyer_gstin: gstin, gst_rate: gst, number: number === v.next_number ? '' : number, total: v.preview.order.total })
-      toast(`Invoice ${r.invoice.number} created`)
+      const r = await api('POST', `/orders/${v.order_id}/invoice`, { buyer_name: name, buyer_company: company, buyer_gstin: gstin, gst_rate: gst, number: omitNumber ? null : number === v.next_number ? '' : number, invoice_date: invoiceDate, total: v.preview.order.total })
+      toast(r.invoice.number ? `Invoice ${r.invoice.number} created` : 'Invoice created without a number')
       onChange(r)
     } catch (x) { setErr(x); setBusy(false) }
   }
@@ -65,7 +67,9 @@ function Create({ v, gst, setGst, onChange }) {
       ) : (
         <form className="panel mb-6 grid gap-4 p-5" onSubmit={submit}>
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <Field label="Invoice number" autoComplete="off" maxLength={16} hint="Change it to use your own. The next one carries on from here." value={number} onChange={(e) => setNumber(e.target.value.toUpperCase())} error={err?.fields?.number} />
+            <Field label="Invoice number" autoComplete="off" maxLength={16} hint="Change it to use your own. The next one carries on from here." value={omitNumber ? '' : number} disabled={omitNumber} onChange={(e) => setNumber(e.target.value.toUpperCase())} error={err?.fields?.number} />
+            <label className="flex items-center gap-2 text-sm text-muted"><input type="checkbox" checked={omitNumber} onChange={(e) => setOmitNumber(e.target.checked)} /> Create without an invoice number</label>
+            <Field label="Invoice date" type="date" value={invoiceDate} onChange={(e) => setInvoiceDate(e.target.value)} error={err?.fields?.invoice_date} />
             <Field label="Bill to" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
             <Field label="Company (optional)" autoComplete="off" maxLength={120} value={company} onChange={(e) => setCompany(e.target.value)} />
             <Field label="Customer’s GSTIN (optional)" autoComplete="off" hint="For business customers" value={gstin} onChange={(e) => setGstin(e.target.value)} error={err?.fields?.buyer_gstin} />
@@ -78,7 +82,7 @@ function Create({ v, gst, setGst, onChange }) {
         </form>
       )}
       <h2 className="mb-3">Preview</h2>
-      <div className="panel overflow-x-auto p-5 sm:p-8"><Paper inv={{ ...v.preview, number: blocked ? '' : number.trim() || v.next_number, buyer: { name: name.trim() || v.preview.order.customer, company: company.trim(), gstin: gstin.trim().toUpperCase() } }} paid={v.paid} /></div>
+      <div className="panel overflow-x-auto p-5 sm:p-8"><Paper inv={{ ...v.preview, number: blocked || omitNumber ? '' : number.trim() || v.next_number, invoice_date: invoiceDate, buyer: { name: name.trim() || v.preview.order.customer, company: company.trim(), gstin: gstin.trim().toUpperCase() } }} paid={v.paid} /></div>
     </>
   )
 }
@@ -89,14 +93,14 @@ function Issued({ v, onChange }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const inv = v.invoice
-  usePrintTitle(`Invoice ${inv.number}`)
+  usePrintTitle(inv.number ? `Invoice ${inv.number}` : 'Invoice')
   const close = () => { setAsk(false); setError('') }
   const cancel = async () => {
     if (busy) return
     setBusy(true)
     try {
       const r = await api('POST', v.order_id ? `/orders/${v.order_id}/invoice/cancel` : `/invoices/${v.id}/cancel`, { number: inv.number })
-      toast(`Invoice ${inv.number} cancelled`)
+      toast(inv.number ? `Invoice ${inv.number} cancelled` : 'Invoice cancelled')
       setAsk(false)
       onChange(r)
     } catch (x) { setError(x.message) }
@@ -107,7 +111,7 @@ function Issued({ v, onChange }) {
   return (
     <>
       <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
-        <div><h1>Invoice {inv.number}</h1>{v.quotation && <p className="mt-1 text-sm text-muted">Made from <Link className="link" to={`/quotations/${v.quotation.id}`}>quotation {v.quotation.number}</Link></p>}</div>
+        <div><h1>{inv.number ? `Invoice ${inv.number}` : 'Invoice'}</h1>{v.quotation && <p className="mt-1 text-sm text-muted">Made from <Link className="link" to={`/quotations/${v.quotation.id}`}>quotation {v.quotation.number}</Link></p>}</div>
         <div className="flex flex-wrap gap-2">
           {v.cancelled_at
             ? v.order_id && <Link className="btn" to={`/orders/${v.order_id}`}>Open order</Link>
@@ -123,8 +127,8 @@ function Issued({ v, onChange }) {
       <div className="panel overflow-x-auto p-5 sm:p-8"><Paper inv={inv} paid={v.paid} /></div>
       {createPortal(<div className="slip text-[13px]">{v.cancelled_at && <p className="mb-3 text-xl font-semibold">CANCELLED</p>}<Paper inv={inv} paid={v.paid} /></div>, document.getElementById('print'))}
       {ask && (
-        <Dialog title={`Cancel invoice ${inv.number}?`} onClose={close}>
-          <p className="mb-4 text-muted">This can’t be undone, and the number won’t be used again. {v.order_id ? 'The order itself stays, and you can create a new invoice for it.' : 'To correct it, create a new invoice afterwards.'}</p>
+        <Dialog title={inv.number ? `Cancel invoice ${inv.number}?` : 'Cancel invoice?'} onClose={close}>
+          <p className="mb-4 text-muted">This can’t be undone, and the invoice number won’t be reused. {v.order_id ? 'The order itself stays, and you can create a new invoice for it.' : 'To correct it, create a new invoice afterwards.'}</p>
           {error && <div className="mb-4"><Alert>{error}</Alert></div>}
           <div className="grid grid-cols-2 gap-2"><button className="btn" onClick={close}>Keep invoice</button><button className="btn btn-bad" aria-busy={busy} onClick={cancel}>Cancel invoice</button></div>
         </Dialog>
@@ -170,7 +174,7 @@ export function InvoiceSheet({ inv, paid, format }) {
           <h3 className="q-heading">{t.details}</h3>
           <div className="px-2.5 py-1">
             <Pair label="Invoice No">{inv.number}</Pair>
-            <Pair label="Invoice Date">{day(inv.created_at || todayIndia())}</Pair>
+            <Pair label="Invoice Date">{day(inv.invoice_date || inv.created_at || todayIndia())}</Pair>
             <Pair label="Order No">{show.order_number && o.number && `${o.number}, ${day(o.placed_at)}`}</Pair>
           </div>
         </div>

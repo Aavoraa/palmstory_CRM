@@ -93,5 +93,6 @@ export async function openPostgres(url) {
   // a later start costs one question: is the newest part of the schema there? Everything in it can be run again safely.
   const { ready } = await db.get("SELECT to_regclass('events_time') IS NOT NULL AND to_regclass('users_email') IS NOT NULL AS ready")
   if (!ready) await db.tx(() => db.exec(PG_SCHEMA))
+  await db.exec('ALTER TABLE invoices ALTER COLUMN number DROP NOT NULL')
   return db
 }

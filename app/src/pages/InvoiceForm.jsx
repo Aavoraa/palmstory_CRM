@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, Plus, Trash2 } from 'lucide-react'
-import { api, digits, money, rupees, useLoad } from '../api'
+import { api, digits, money, rupees, todayIndia, useLoad } from '../api'
 import { Alert, Choices, Field, LeaveGuard, Loaded, useToast } from '../ui'
 import { Paper } from './Invoice'
 import { KnownCustomers } from './OrderForm'
@@ -26,7 +26,7 @@ function Already({ q }) {
   return (
     <>
       <h1 className="mb-6">New invoice</h1>
-      <Alert action={<Link className="btn" to={`/invoices/${q.invoice.id}`}>View invoice</Link>}>Quotation {q.number} already has invoice {q.invoice.number}. To make a new one, cancel that invoice first.</Alert>
+      <Alert action={<Link className="btn" to={`/invoices/${q.invoice.id}`}>View invoice</Link>}>Quotation {q.number} already has {q.invoice.number ? `invoice ${q.invoice.number}` : 'an invoice without a number'}. To make a new one, cancel that invoice first.</Alert>
     </>
   )
 }
@@ -39,7 +39,7 @@ function Form({ catalog, settings, quote, option }) {
   const toast = useToast()
   const taxed = !!settings.gstin
   const blankItem = () => ({ key: ++rowId, name: '', unit_price: '', qty: '1', size: '' })
-  const [f, setF] = useState(() => ({ number: settings.next_number, name: '', company: '', phone: '', email: '', gstin: '', address: '', state: settings.state, items: [blankItem()], discount: '', shipping: '', gst_rate: '', gst_on_top: true, ...(quote && {
+  const [f, setF] = useState(() => ({ number: settings.next_number, omit_number: false, invoice_date: todayIndia(), name: '', company: '', phone: '', email: '', gstin: '', address: '', state: settings.state, items: [blankItem()], discount: '', shipping: '', gst_rate: '', gst_on_top: true, ...(quote && {
     name: quote.to, company: quote.company, phone: quote.phone, address: quote.address, gst_rate: quote.gst_rate ? String(quote.gst_rate) : '',
     state: settings.states.find((s) => quote.address.toLowerCase().includes(s.toLowerCase())) || settings.state,
     items: quote.items.filter((i) => !quote.compare || i.option === option).map((i) => ({ ...blankItem(), name: i.name, size: i.unit, qty: String(i.qty), unit_price: String(i.unit_price) })),
@@ -75,7 +75,7 @@ function Form({ catalog, settings, quote, option }) {
     setBusy(true)
     try {
       done(await api('POST', path, {
-        ...f, quotation_id: quote?.id, number: f.number === settings.next_number ? '' : f.number, clientKey: clientKey.current, discount: num(f.discount), shipping: num(f.shipping),
+        ...f, quotation_id: quote?.id, number: f.omit_number ? null : f.number === settings.next_number ? '' : f.number, clientKey: clientKey.current, discount: num(f.discount), shipping: num(f.shipping),
         items: f.items.map((i) => ({ name: i.name, size: i.size, unit_price: i.unit_price === '' ? null : num(i.unit_price), qty: num(i.qty) })),
       }))
       setErr(null)
@@ -89,7 +89,7 @@ function Form({ catalog, settings, quote, option }) {
   const check = (e) => { e.preventDefault(); send('/invoices/preview', (v) => { setPreview(v); window.scrollTo(0, 0) }) }
   const create = () => send('/invoices', (v) => {
     leaving.current = true
-    toast(`Invoice ${v.invoice.number} created`)
+    toast(v.invoice.number ? `Invoice ${v.invoice.number} created` : 'Invoice created without a number')
     nav(`/invoices/${v.id}`, { replace: true })
   })
 
@@ -117,7 +117,11 @@ function Form({ catalog, settings, quote, option }) {
       <form ref={formRef} onSubmit={check} noValidate className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="grid min-w-0 gap-6">
           <section className="panel grid gap-4 p-5 sm:grid-cols-2">
-            <Field label="Invoice number" autoComplete="off" maxLength={16} hint="Change it to use your own. The next one carries on from here." {...bind('number', (v) => v.toUpperCase())} />
+            <div className="grid grid-cols-2 gap-4 sm:col-span-2">
+              <Field label="Invoice number" autoComplete="off" maxLength={16} hint="Change it to use your own. The next one carries on from here." disabled={f.omit_number} {...bind('number', (v) => v.toUpperCase())} />
+              <Field label="Invoice date" type="date" {...bind('invoice_date')} />
+            </div>
+            <label className="flex items-center gap-2 text-sm text-muted sm:col-span-2"><input type="checkbox" checked={f.omit_number} onChange={(e) => change({ omit_number: e.target.checked })} /> Create without an invoice number</label>
             <h2 className="sm:col-span-2">Bill to</h2>
             <Field label="Name" autoComplete="off" {...bind('name')} />
             <Field label="Company (optional)" autoComplete="off" {...bind('company')} />

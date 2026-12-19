@@ -357,7 +357,7 @@ export function orderService(db) {
     if (!c) throw new AppError(404, 'Customer not found')
     const [history, invoices] = await Promise.all([
       all('SELECT * FROM order_view WHERE customer_id = ? ORDER BY placed_at DESC', id),
-      all(`SELECT i.id, i.number, i.created_at, CAST(json_extract(i.data, '$.order.total') AS NUMERIC) total ${OWN_INVOICES.replace('= c.phone', '= ?')} ORDER BY i.id DESC`, c.phone),
+      all(`SELECT i.id, i.number, COALESCE(NULLIF(json_extract(i.data, '$.invoice_date'), ''), i.created_at) AS date, CAST(json_extract(i.data, '$.order.total') AS NUMERIC) total ${OWN_INVOICES.replace('= c.phone', '= ?')} ORDER BY i.id DESC`, c.phone),
     ])
     return { ...c, spent: Number(c.spent), history, invoices: invoices.map((r) => ({ ...r, total: Number(r.total) })) }
   }
