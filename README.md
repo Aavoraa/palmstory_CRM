@@ -67,9 +67,10 @@ Printed in the format of The Palm Story's Word tax invoice. The company line, we
 
 Open **Invoices** in the menu (or any order) and choose **Create invoice**, then print it or save it as a PDF. **New invoice** there makes one by hand, without an order; it isn’t listed under Orders, but counts in the monthly comparison and best sellers on the Overview.
 
-- Numbers run in order and restart each April, e.g. `INV/2627/0001`. You can type your own instead; the next one carries on from it (`PS-101`, then `PS-102`), or create an invoice without a number. A number can’t be used twice. The invoice date defaults to today and can be changed before creation.
-- An invoice never changes once created. To correct one, cancel it and create another; its number is not reused.
+- Numbers run in order and restart each April, e.g. `INV/2627/0001`. You can type your own instead; the next one carries on from it (`PS-101`, then `PS-102`), or create an invoice without a number. Active invoices can’t share a number. The invoice date defaults to today and can be changed before creation.
+- An invoice never changes once created. To correct one, cancel it and create another; a cancelled invoice’s number can be used again.
 - GST is optional and typed on each invoice. With a GSTIN in Settings, it is shown as one GST line within your state (CGST and SGST together), IGST outside it. Order prices already include it; on typed invoices you choose whether it is included or added on top. Delivery and discounts are shared across the items by value.
+- Typed invoice totals are rounded to the nearest rupee. The round-off is included in the total but is not printed as a separate line on the invoice.
 
 ## Put it online
 

@@ -68,7 +68,9 @@ function Form({ catalog, settings, quote, option }) {
   const base = subtotal - num(f.discount) + num(f.shipping)
   const rate = taxed ? num(f.gst_rate) : 0
   const gst = Math.round((base * 100 * rate) / (f.gst_on_top ? 100 : 100 + rate)) // in paise
-  const total = f.gst_on_top ? (base * 100 + gst) / 100 : base
+  const beforeRoundOff = f.gst_on_top ? (base * 100 + gst) / 100 : base
+  const roundOff = Math.round(beforeRoundOff) - beforeRoundOff
+  const total = Math.round(beforeRoundOff)
 
   const send = async (path, done) => {
     if (busy) return
@@ -175,6 +177,7 @@ function Form({ catalog, settings, quote, option }) {
               <p className="text-sm text-muted">Website prices already include GST.</p></> : <p className="text-sm text-muted">Leave empty for an invoice without GST.</p>}
             </>
           ) : <p className="text-sm text-muted">To add GST, the owner needs to enter your GSTIN under Settings.</p>}
+          <div className="num flex justify-between"><span>Round off</span><span>{roundOff < 0 ? `−${rupees(Math.abs(Math.round(roundOff * 100)))}` : rupees(Math.round(roundOff * 100))}</span></div>
           <div className="num flex items-baseline justify-between border-t border-line pt-4"><span className="font-semibold">Total</span><span className="text-2xl font-semibold">{rupees(Math.round(total * 100))}</span></div>
           {err && <Alert>{err.message}</Alert>}
           <button className="btn btn-main" aria-busy={busy}>Check invoice</button>

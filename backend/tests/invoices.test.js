@@ -64,7 +64,7 @@ test('an address is not needed, and only the owner may change them', async () =>
   assert.equal((await call('PUT', '/invoice-settings', details)).status, 200)
   assert.equal((await call('POST', `/orders/${o.id}/invoice`, { total: o.total }, '')).status, 401)
 })
-test('an invoice is created once, stays frozen, and numbers are not reused', async () => {
+test('an invoice is created once, stays frozen, and a cancelled number can be reused', async () => {
   const o = await order()
   const path = `/orders/${o.id}/invoice`
   assert.equal((await call('POST', path, { total: 1 })).status, 409)
@@ -87,7 +87,7 @@ test('an invoice is created once, stays frozen, and numbers are not reused', asy
   assert.equal((await call('POST', `${path}/cancel`, { number: 'other' })).status, 409)
   assert.equal((await call('POST', `${path}/cancel`, { number: a.data.invoice.number })).data.invoice, null)
   const b = (await call('POST', path, { total: 1080 })).data
-  assert.match(b.invoice.number, /0002$/)
+  assert.equal(b.invoice.number, a.data.invoice.number)
   assert.deepEqual(b.cancelled, [a.data.invoice.number])
 
   const made = (await call('GET', '/invoices?view=created&q=INV/')).data
@@ -99,6 +99,19 @@ test('an invoice is created once, stays frozen, and numbers are not reused', asy
   assert.ok(all.rows.some((r) => r.number === b.invoice.number) && all.rows.some((r) => !r.number))
   assert.ok(todo.length > 0 && todo.every((r) => r.order_id !== o.id))
   assert.equal((await call('GET', '/invoices?q=%25')).data.count, 0)
+})
+test('invoice lists return order dates in the date column', async () => {
+  const o = await order()
+  const detail = (await call('GET', `/orders/${o.id}`)).data
+  for (const path of ['/invoices?view=todo', '/invoices']) {
+    const rows = (await call('GET', path)).data.rows
+    const row = rows.find((r) => r.order_id === o.id)
+    assert.ok(row)
+    assert.equal(row.is_invoice, 0)
+    assert.equal(row.date, detail.placed_at)
+    assert.equal(row.name, detail.customer_name)
+    assert.equal(row.phone, detail.phone)
+  }
 })
 test('GST uses each product’s rate and where the order goes', async () => {
   const thattai = { slug: 'thattai', variant_id: '200g', pack_id: 'basic', unit_price: 180, qty: 1 }
@@ -135,12 +148,15 @@ test('an invoice can be typed by hand, without an order', async () => {
   assert.ok((await call('POST', '/invoices/preview', { ...b, items: [] })).data.fields.items)
   assert.ok((await call('POST', '/invoices/preview', { ...b, paid: 2000 })).data.fields.paid)
 
-  // one GST rate on top of the prices: (1000 + 50) + 5% = 1102.50
+  // The GST calculation is 1102.50; the invoice total rounds to the nearest rupee.
   const top = { ...b, gst_rate: '5', gst_on_top: true, items: [{ ...b.items[0], rate: '' }] }
   const t = (await call('POST', '/invoices/preview', top)).data.invoice
-  assert.equal(t.order.total, 1102.5)
+  assert.equal(t.order.total, 1103)
   assert.equal((await call('POST', '/invoices/preview', { ...top, paid: 1102.5 })).data.paid, 1102.5)
-  assert.ok((await call('POST', '/invoices/preview', { ...top, paid: 1102.51 })).data.fields.paid)
+  assert.equal((await call('POST', '/invoices/preview', { ...top, paid: 1103 })).data.paid, 1103)
+  assert.ok((await call('POST', '/invoices/preview', { ...top, paid: 1103.01 })).data.fields.paid)
+  assert.equal((await call('POST', '/invoices/preview', { ...top, gst_rate: '4.8' })).data.invoice.order.total, 1100)
+  assert.equal((await call('POST', '/invoices/preview', { ...top, gst_rate: '4.9' })).data.invoice.order.total, 1101)
   assert.deepEqual(t.tax, { place: 'Kerala', sameState: false, onTop: true, rates: [{ rate: 5, taxable: 105000, cgst: 0, sgst: 0, igst: 5250 }] })
   const none = (await call('POST', '/invoices/preview', { ...top, gst_rate: '' })).data.invoice
   assert.deepEqual([none.order.total, none.gst, none.tax], [1050, null, null])
@@ -214,6 +230,10 @@ test('an invoice number can be typed in, and the next one carries on from it', a
   assert.ok((await call('POST', path, { total: o.total, number: 'PS-007' })).data.fields.number)
   assert.equal((await call('POST', path, { total: o.total, number: 'WEB/1' })).data.invoice.number, 'WEB/1')
   assert.equal(await next(), 'WEB/2')
+  const canceled = await make('REUSE-1')
+  assert.equal(canceled.status, 201)
+  assert.ok((await call('POST', `/invoices/${canceled.data.id}/cancel`)).data.cancelled_at)
+  assert.equal((await make('REUSE-1')).data.invoice.number, 'REUSE-1')
 })
 test('an invoice can have no number and a chosen date', async () => {
   const manual = {
@@ -255,8 +275,10 @@ test('an older database keeps its invoices', async () => {
     const db = await openDb(file)
     assert.deepEqual(await db.all('SELECT id, number, order_id FROM invoices'), [{ id: 7, number: 'INV/2627/0001', order_id: 1 }])
     assert.equal((await db.get("SELECT \"notnull\" AS required FROM pragma_table_info('invoices') WHERE name = 'number'")).required, 0)
+    assert.ok(await db.get("SELECT 1 FROM sqlite_master WHERE name = 'invoices_number_active'"))
     await db.run("INSERT INTO invoices (number, fy, serial, data, created_at) VALUES (?, '2627', ?, '{}', 'x')", `n${i}`, 10 + i)
     await db.run("INSERT INTO invoices (number, fy, serial, data, created_at) VALUES (NULL, '2627', ?, '{}', 'x')", 20 + i)
+    await db.run("INSERT INTO invoices (number, fy, serial, data, created_at, cancelled_at) VALUES (?, '2627', ?, '{}', 'x', 'x')", 'INV/2627/0001', 30 + i)
     await db.run('DELETE FROM invoices WHERE id != 7')
     assert.ok(await db.get("SELECT 1 FROM sqlite_master WHERE name = 'invoices_active'"))
     db.close()

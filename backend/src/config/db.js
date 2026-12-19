@@ -74,12 +74,13 @@ CREATE INDEX IF NOT EXISTS events_lead ON lead_events(lead_id);
 -- "data" is the invoice exactly as created (JSON); an order has at most one that is not cancelled.
 -- one typed by hand has no order
 CREATE TABLE IF NOT EXISTS invoices (
-  id INTEGER PRIMARY KEY, number TEXT UNIQUE, fy TEXT NOT NULL, serial INTEGER NOT NULL,
+  id INTEGER PRIMARY KEY, number TEXT, fy TEXT NOT NULL, serial INTEGER NOT NULL,
   order_id INTEGER REFERENCES orders(id), client_key TEXT UNIQUE, data TEXT NOT NULL,
   created_by INTEGER REFERENCES users(id), created_at TEXT NOT NULL,
   cancelled_by INTEGER REFERENCES users(id), cancelled_at TEXT NOT NULL DEFAULT '', UNIQUE (fy, serial)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS invoices_active ON invoices(order_id) WHERE cancelled_at = '';
+CREATE UNIQUE INDEX IF NOT EXISTS invoices_number_active ON invoices(number) WHERE number IS NOT NULL AND cancelled_at = '';
 -- "data" is the whole quotation (JSON)
 CREATE TABLE IF NOT EXISTS quotations (
   id INTEGER PRIMARY KEY AUTOINCREMENT, number TEXT UNIQUE, client_key TEXT UNIQUE, data TEXT NOT NULL,
@@ -142,9 +143,14 @@ export async function openDb(path) {
   if (!memory) await db.exec('PRAGMA journal_mode = WAL')
   // the first version of this table needed an order for every invoice
   const old = await db.all("SELECT name, \"notnull\" AS required FROM pragma_table_info('invoices')")
-  if (old.length && (!old.some((c) => c.name === 'client_key') || old.some((c) => c.name === 'number' && c.required))) {
+  const uniqueIndexes = await db.all("SELECT name FROM pragma_index_list('invoices') WHERE \"unique\" = 1 AND origin = 'u'")
+  const hasUniqueNumber = (await Promise.all(uniqueIndexes.map(async ({ name }) => {
+    const columns = await db.all(`SELECT name FROM pragma_index_info('${name}') ORDER BY seqno`)
+    return columns.length === 1 && columns[0].name === 'number'
+  }))).some(Boolean)
+  if (old.length && (!old.some((c) => c.name === 'client_key') || old.some((c) => c.name === 'number' && c.required) || hasUniqueNumber)) {
     await db.tx(async () => {
-      await db.exec('DROP INDEX IF EXISTS invoices_active; ALTER TABLE invoices RENAME TO invoices_old')
+      await db.exec('DROP INDEX IF EXISTS invoices_active; DROP INDEX IF EXISTS invoices_number_active; ALTER TABLE invoices RENAME TO invoices_old')
       await db.exec(SCHEMA)
       const cols = old.map((c) => c.name).join(', ')
       await db.exec(`INSERT INTO invoices (${cols}) SELECT ${cols} FROM invoices_old; DROP TABLE invoices_old`)
