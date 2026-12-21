@@ -94,5 +94,7 @@ export async function openPostgres(url) {
   const { ready } = await db.get("SELECT to_regclass('events_time') IS NOT NULL AND to_regclass('users_email') IS NOT NULL AS ready")
   if (!ready) await db.tx(() => db.exec(PG_SCHEMA))
   await db.exec('ALTER TABLE invoices ALTER COLUMN number DROP NOT NULL')
+  await db.exec('ALTER TABLE invoices DROP CONSTRAINT IF EXISTS invoices_number_key')
+  await db.exec("CREATE UNIQUE INDEX IF NOT EXISTS invoices_number_active ON invoices(number) WHERE number IS NOT NULL AND cancelled_at = ''")
   return db
 }

@@ -90,7 +90,7 @@ export function QuoteSheet({ q, format }) {
       <table className="q-table num">
         <colgroup><col style={{ width: '7%' }} /><col style={{ width: '35%' }} /><col style={{ width: '14%' }} /><col style={{ width: '14%' }} /><col style={{ width: '14%' }} /><col style={{ width: '16%' }} /></colgroup>
         {groups.map((g, gn) => {
-          const totals = [g.items.length > 1 && ['Subtotal', g.subtotal * 100], q.gst_rate > 0 && [`GST (${q.gst_rate}%)`, g.gst], ['GRAND TOTAL', g.total]].filter(Boolean)
+          const totals = [g.items.length > 1 && ['Subtotal', g.subtotal * 100], q.gst_rate > 0 && [`GST (${q.gst_rate}%)`, g.gst], ['Round off', g.round_off], ['GRAND TOTAL', g.total]].filter(Boolean)
           return [
             <TableHead key={`h${gn}`} words={t} standard={format.standard.quotation.text} font={format.font} />,
             <tbody key={`b${gn}`} className={q.compare ? 'break-inside-avoid' : ''}>

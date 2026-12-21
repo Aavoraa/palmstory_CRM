@@ -1,6 +1,6 @@
 /*
  * Invoices. Once created, an invoice is a frozen copy: later edits to the order or the business details
- * never change it. To correct one, cancel it and create another; numbers are never reused.
+ * never change it. To correct one, cancel it and create another; a cancelled invoice's number can be reused.
  */
 import { catalog } from './catalog.js'
 import { AppError, bad, text, int, isEmail, isDate, phone10, now, today } from './validate.js'
@@ -160,7 +160,7 @@ export function invoiceService(db, orders) {
   /** Carries on from the last invoice this financial year, in whatever style its number was: PS-101 is followed by PS-102 */
   async function nextNumber() {
     const fy = financialYear(today())
-    const used = (await all('SELECT number FROM invoices WHERE fy = ? ORDER BY id DESC', fy)).map((r) => /^(.*?)(\d+)$/.exec(r.number)).filter(Boolean)
+    const used = (await all("SELECT number FROM invoices WHERE fy = ? AND cancelled_at = '' ORDER BY id DESC", fy)).map((r) => /^(.*?)(\d+)$/.exec(r.number)).filter(Boolean)
     const [, prefix, digits] = used[0] || [null, `INV/${fy}/`, '0000']
     let n = used.reduce((max, [, p, d]) => (p === prefix ? Math.max(max, Number(d)) : max), 0)
     let number
@@ -168,13 +168,13 @@ export function invoiceService(db, orders) {
     do number = prefix + String(++n).padStart(digits.length, '0'); while (await taken(number))
     return number
   }
-  const taken = async (number) => !!(await get('SELECT 1 FROM invoices WHERE number = ?', number))
+  const taken = async (number) => !!(await get("SELECT 1 FROM invoices WHERE number = ? AND cancelled_at = ''", number))
 
   /** A number typed by staff, '' to use the next one, or null for no number. */
   async function chosenNumber(v, fields) {
     if (v === null) return null
     const number = text(v, 40).toUpperCase()
-    // GST rules: up to 16 letters, digits, dashes and slashes, never used twice
+    // GST rules: up to 16 letters, digits, dashes and slashes; active invoices need distinct numbers
     if (number && !/^[A-Z\d/-]{1,16}$/.test(number)) fields.number = 'Use up to 16 letters, numbers, - or /'
     else if (number && !/[1-9A-Z]/.test(number)) fields.number = 'Enter a proper invoice number'
     else if (number && await taken(number)) fields.number = `${number} is already used`
@@ -264,7 +264,8 @@ export function invoiceService(db, orders) {
     const sameState = state === seller.state
     const rates = taxed ? taxOn({ items, subtotal, total: base }, gst.map((g) => g.rate), sameState, onTop) : []
     // not rounded, so with GST on top this can have paise
-    const total = onTop ? rates.reduce((s, r) => s + r.cgst + r.sgst + r.igst, base * 100) / 100 : base
+    const beforeRoundOff = onTop ? rates.reduce((s, r) => s + r.cgst + r.sgst + r.igst, base * 100) / 100 : base
+    const total = Math.round(beforeRoundOff)
     if (Number.isFinite(subtotal)) {
       if (!(discount >= 0 && discount <= subtotal)) fields.discount = 'Discount can’t be more than the items cost'
       if (!(shipping >= 0 && shipping <= 1e6)) fields.shipping = 'Enter a delivery charge in whole rupees'
@@ -336,7 +337,7 @@ export function invoiceService(db, orders) {
     const view = ['created', 'todo'].includes(q.view) ? q.view : 'all'
     const created = `SELECT i.id AS key, i.order_id, o.number AS order_number, i.number, 1 AS is_invoice, COALESCE(NULLIF(json_extract(i.data, '$.invoice_date'), ''), i.created_at) AS date, COALESCE(NULLIF(json_extract(i.data, '$.buyer.name'), ''), json_extract(i.data, '$.buyer.company')) AS name, json_extract(i.data, '$.buyer.company') AS company, json_extract(i.data, '$.order.phone') AS phone,
           CAST(json_extract(i.data, '$.order.total') AS NUMERIC) AS total, CASE WHEN i.cancelled_at != '' THEN 1 ELSE 0 END AS cancelled FROM invoices i LEFT JOIN orders o ON o.id = i.order_id`
-    const todo = `SELECT id AS key, id AS order_id, number AS order_number, NULL AS number, 0 AS is_invoice, customer_name AS name, '' AS company, phone, placed_at AS date, total, 0 AS cancelled FROM orders o
+    const todo = `SELECT id AS key, id AS order_id, number AS order_number, NULL AS number, 0 AS is_invoice, placed_at AS date, customer_name AS name, '' AS company, phone, total, 0 AS cancelled FROM orders o
           WHERE status != 'cancelled' AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.order_id = o.id AND i.cancelled_at = '')`
     const from = `(${{ created, todo }[view] || `${created} UNION ALL ${todo}`})`
     const s = `%${text(q.q, 80).replace(/[\\%_]/g, '\\$&')}%`

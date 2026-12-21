@@ -128,7 +128,7 @@ function Issued({ v, onChange }) {
       {createPortal(<div className="slip text-[13px]">{v.cancelled_at && <p className="mb-3 text-xl font-semibold">CANCELLED</p>}<Paper inv={inv} paid={v.paid} /></div>, document.getElementById('print'))}
       {ask && (
         <Dialog title={inv.number ? `Cancel invoice ${inv.number}?` : 'Cancel invoice?'} onClose={close}>
-          <p className="mb-4 text-muted">This can’t be undone, and the invoice number won’t be reused. {v.order_id ? 'The order itself stays, and you can create a new invoice for it.' : 'To correct it, create a new invoice afterwards.'}</p>
+          <p className="mb-4 text-muted">This can’t be undone. The cancelled invoice stays in the records, and its number can be used again. {v.order_id ? 'The order itself stays, and you can create a new invoice for it.' : 'Create a new invoice afterwards if needed.'}</p>
           {error && <div className="mb-4"><Alert>{error}</Alert></div>}
           <div className="grid grid-cols-2 gap-2"><button className="btn" onClick={close}>Keep invoice</button><button className="btn btn-bad" aria-busy={busy} onClick={cancel}>Cancel invoice</button></div>
         </Dialog>
