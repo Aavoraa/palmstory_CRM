@@ -95,6 +95,7 @@ export function quoteValues(q) {
     totals: [
       q.items.length > 1 && { kind: 'sub_total', label: 'Subtotal', amount: plain(q.subtotal * 100) },
       q.gst_rate > 0 && { kind: 'gst', label: `GST (${q.gst_rate}%)`, amount: plain(q.gst) },
+      { kind: 'round_off', label: 'Round off', amount: plain(q.round_off) },
       { kind: 'grand_total', label: 'GRAND TOTAL', amount: plain(q.total) },
     ].filter(Boolean),
     terms: q.terms,

@@ -147,7 +147,7 @@ function total(text) {
   if (/^(sub|taxable|net)(total|amount|value)|^taxable|^totalbefore/.test(s)) return 'sub_total'
   if (/discount/.test(s)) return 'discount'
   if (/delivery|shipping|courier|freight|transport/.test(s)) return 'delivery'
-  if (/round/.test(s)) return 'none'
+  if (/round/.test(s)) return 'round_off'
   if (/^(add|output)?[cisu]{0,2}gst|^(total)?(gst|tax)(amount)?$/.test(s)) return 'gst'
   if (/grandtotal|totalamount|amountpayable|totalpayable|invoicetotal|finaltotal/.test(s)) return 'grand_total'
   if (/^total/.test(s)) return 'total'

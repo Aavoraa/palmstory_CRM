@@ -11,7 +11,7 @@ export const STANDARD = {
   logo: '', logo_size: 'normal', colours: null, font: 'standard',
   quotation: {
     text: {
-      title: 'PRICE QUOTATION', customer: 'CUSTOMER DETAILS', products: 'PRODUCT DETAILS', terms: 'TERMS & CONDITIONS', closing: 'FOR THE PALM STORY', thanks: THANKS, signature: SIGNATURE,
+      title: 'QUOTATION', customer: 'CUSTOMER DETAILS', products: 'PRODUCT DETAILS', terms: 'TERMS & CONDITIONS', closing: 'FOR THE PALM STORY', thanks: THANKS, signature: SIGNATURE,
       col_no: 'S. No.', col_name: 'Sweet / Product Name', col_rate: 'Rate Per Box', col_size: 'Quantity (kg)', col_qty: 'Unit (Boxes)', col_amount: 'Amount (₹)',
     },
     show: { logo: true, terms: true, closing: true, contact: true, signature: false, thanks: true },

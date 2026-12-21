@@ -20,11 +20,14 @@ const PARTS = { to: 'name', company: 'company', address: 'address', phone: 'mobi
 const rupees = (paise) => `₹${(paise / 100).toLocaleString('en-IN', { minimumFractionDigits: paise % 100 ? 2 : 0 })}`
 const about = (q) => `${q.to || q.company}, ${rupees(q.total)}`
 
-/** Line amounts are whole rupees; GST and the grand total are in paise */
+/** Line amounts are whole rupees; GST, round-off and the grand total are in paise */
 export function quoteTotals(items, rate) {
   const subtotal = items.reduce((s, i) => s + i.amount, 0)
   const gst = Math.round(subtotal * rate)
-  return { subtotal, gst, total: subtotal * 100 + gst }
+  const beforeRoundOff = subtotal * 100 + gst
+  const total = Math.round(beforeRoundOff / 100) * 100
+  const round_off = total - beforeRoundOff
+  return { subtotal, gst, round_off, total }
 }
 
 export function quotationService(db) {
@@ -66,7 +69,14 @@ export function quotationService(db) {
     const r = await get('SELECT q.*, u.name AS user FROM quotations q LEFT JOIN users u ON u.id = q.created_by WHERE q.id = ?', id)
     if (!r) throw new AppError(404, 'Quotation not found')
     const invoice = await get("SELECT id, number FROM invoices WHERE cancelled_at = '' AND CAST(json_extract(data, '$.quotation.id') AS INTEGER) = ?", id) || null
-    const { term_list, extra_terms = [], ...data } = JSON.parse(r.data)
+    const { term_list, extra_terms = [], ...stored } = JSON.parse(r.data)
+    const data = stored.compare
+      ? (() => {
+          const order = [...new Set(stored.items.map((i) => i.option))]
+          const options = order.map((option) => quoteTotals(stored.items.filter((i) => i.option === option), stored.gst_rate))
+          return { ...stored, options, ...options[0] }
+        })()
+      : { ...stored, ...quoteTotals(stored.items, stored.gst_rate) }
     return { ...data, invoice, terms: term_list || [...DEFAULTS.terms, ...extra_terms], standard_terms: DEFAULTS.terms, id: r.id, number: r.number, version: r.version, created_at: r.created_at, updated_at: r.updated_at, user: r.user }
   }
 
