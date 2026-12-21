@@ -59,9 +59,9 @@ function Form({ catalog, q }) {
     const gst = Math.round(subtotal * num(f.gst_rate))
     const beforeRoundOff = subtotal * 100 + gst
     const total = Math.round(beforeRoundOff / 100) * 100
-    return { o, subtotal, gst, round_off: total - beforeRoundOff, total }
+    return { o, subtotal, gst, total }
   })
-  const { subtotal, gst, round_off } = sums[0]
+  const { subtotal, gst } = sums[0]
   const setCompare = (on) => change({ compare: on, items: on ? f.items : f.items.map((i) => ({ ...i, option: 1 })) })
   const addOption = () => change({ items: [...f.items, blankItem(Math.max(0, ...options) + 1)] })
   const removeOption = (o) => change({ items: f.items.filter((i) => i.option !== o) })
@@ -151,13 +151,9 @@ function Form({ catalog, q }) {
         <p className="text-sm text-muted">{num(f.gst_rate) > 0 ? 'GST is added on top. Website prices already include tax, so lower them if needed.' : 'Leave empty for a quotation without GST.'}</p>
         {f.compare
           ? <div className="grid gap-2 border-t border-line pt-4">{sums.map((s, n) => (
-              <div key={s.o} className="grid gap-2">
-                <div className="num flex justify-between"><span>Option {n + 1} round off</span><span>{s.round_off < 0 ? `−${rupees(Math.abs(s.round_off))}` : rupees(s.round_off)}</span></div>
-                <div className="num flex items-baseline justify-between"><span className="font-semibold">Option {n + 1} grand total</span><span className="text-lg font-semibold">{rupees(s.total)}</span></div>
-              </div>
+              <div key={s.o} className="num flex items-baseline justify-between"><span className="font-semibold">Option {n + 1} grand total</span><span className="text-lg font-semibold">{rupees(s.total)}</span></div>
             ))}</div>
           : <>
-              <div className="num flex justify-between"><span>Round off</span><span>{round_off < 0 ? `−${rupees(Math.abs(round_off))}` : rupees(round_off)}</span></div>
               <div className="num flex items-baseline justify-between border-t border-line pt-4"><span className="font-semibold">Grand total</span><span className="text-2xl font-semibold">{rupees(sums[0].total)}</span></div>
             </>}
         {err && <Alert>{err.message}</Alert>}

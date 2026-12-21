@@ -30,7 +30,7 @@ test('a quotation adds GST on top and is saved once', async () => {
   assert.equal(a.status, 201)
   assert.equal(a.data.number, 'QT-1001')
   // 2.5 x 901 = 2252.5, rounded to 2253; 5% is 112.65
-  assert.deepEqual([a.data.subtotal, a.data.gst, a.data.round_off, a.data.total], [2253, 11265, 35, 236600])
+  assert.deepEqual([a.data.subtotal, a.data.gst, a.data.total], [2253, 11265, 236600])
   assert.deepEqual(a.data.terms, [DEFAULTS.terms[1], 'My own term'])
   assert.deepEqual((await call('POST', '/quotations', quote({ company: '', terms: [] }))).data.terms, [])
   assert.equal((await call('POST', '/quotations', b)).data.id, a.data.id)
@@ -42,7 +42,7 @@ test('mistakes are pointed out', async () => {
   assert.deepEqual(Object.keys(f).sort(), ['date', 'gst_rate', 'name:0', 'phone', 'qty:0', 'to', 'unit_price:0'])
   assert.ok((await call('POST', '/quotations', quote({ items: [] }))).data.fields.items)
   const none = (await call('POST', '/quotations', quote({ to: '', gst_rate: '' }))).data
-  assert.deepEqual([none.gst_rate, none.gst, none.round_off, none.total], [0, 0, 0, 225300])
+  assert.deepEqual([none.gst_rate, none.gst, none.total], [0, 0, 225300])
 })
 test('a quotation becomes one invoice, and a cancelled one can be made again', async () => {
   await call('PUT', '/invoice-settings', { name: 'The Palm Story', address: '2 Main Rd', state: 'Tamil Nadu', gstin: '33ABCDE1234F1Z5' })
