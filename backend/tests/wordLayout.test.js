@@ -61,7 +61,7 @@ test('a sample filled in for somebody else keeps the seller and loses the other 
   fill([d], values({ gstin: '33BUYER' }))
   const out = lines(d)
   assert.deepEqual(out.slice(0, 3), ['Seller / Bill To', 'My Shop + GSTIN: 33SELLER + Phone: 111 / Asha, Asha & Co + 1 Car St, Madurai + GSTIN: 33BUYER + Phone: +91 9876543210', 'Invoice No: INV/2627/0009Date: 17-12-2026'])
-  assert.deepEqual(out.slice(4), ['1 / Laddu 1 / / ₹100.00 / 1 / ₹100.00', '2 / Laddu 2 / / ₹100.00 / 2 / ₹200.00', '/ / / / Subtotal / ₹300.00', '/ / / / GST 5% / 15.00', '/ / / / Round off / 0', '/ / / / Total / ₹315.00', 'Rupees Three Hundred Only', 'Thank you, My Shop'])
+  assert.deepEqual(out.slice(4), ['1 / Laddu 1 / / ₹100.00 / 1 / ₹100.00', '2 / Laddu 2 / / ₹100.00 / 2 / ₹200.00', '/ / / / Subtotal / ₹300.00', '/ / / / GST 5% / 15.00', '/ / / / Total / ₹315.00', 'Rupees Three Hundred Only', 'Thank you, My Shop'])
   assert.doesNotMatch(out.join(), /Ravi|Old Street|Chennai|OTHER|222|Halwa|1,785/)
 })
 test('a label and its value in cells of their own', () => {

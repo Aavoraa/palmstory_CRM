@@ -20,14 +20,13 @@ const PARTS = { to: 'name', company: 'company', address: 'address', phone: 'mobi
 const rupees = (paise) => `₹${(paise / 100).toLocaleString('en-IN', { minimumFractionDigits: paise % 100 ? 2 : 0 })}`
 const about = (q) => `${q.to || q.company}, ${rupees(q.total)}`
 
-/** Line amounts are whole rupees; GST, round-off and the grand total are in paise */
+/** Line amounts are whole rupees; GST and the grand total are in paise */
 export function quoteTotals(items, rate) {
   const subtotal = items.reduce((s, i) => s + i.amount, 0)
   const gst = Math.round(subtotal * rate)
   const beforeRoundOff = subtotal * 100 + gst
   const total = Math.round(beforeRoundOff / 100) * 100
-  const round_off = total - beforeRoundOff
-  return { subtotal, gst, round_off, total }
+  return { subtotal, gst, total }
 }
 
 export function quotationService(db) {
